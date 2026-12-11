@@ -69,8 +69,8 @@ public static class Program
             else if (arg == "--workload" && i + 1 < args.Length) workload = args[++i].ToLowerInvariant();
             else if (arg.StartsWith("--workload=", StringComparison.OrdinalIgnoreCase)) workload = arg["--workload=".Length..].ToLowerInvariant();
             else if (arg == "--workload") { Console.Error.WriteLine("Missing workload name."); return 1; }
-            else if ((arg is "--gpu" or "-g") && i + 1 < args.Length) gpuArg = args[++i];
-            else if (arg.StartsWith("-g=", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("--gpu=", StringComparison.OrdinalIgnoreCase))
+            else if ((arg is "--gpu" or "-g" or "--device") && i + 1 < args.Length) gpuArg = args[++i];
+            else if (arg.StartsWith("-g=", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("--gpu=", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("--device=", StringComparison.OrdinalIgnoreCase))
                 gpuArg = arg.Substring(arg.IndexOf('=') + 1);
             else if ((arg is "--mock-gpu" or "-m") && i + 1 < args.Length)
             {
