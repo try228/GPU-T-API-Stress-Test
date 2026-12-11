@@ -7,10 +7,10 @@ namespace GPU_T.StressTest.Core;
 public static class AppConfig
 {
     /// <summary>
-    /// Master killswitch for experimental and unverified backends.
+    /// Master killswitch for extended backends.
     /// When set to false, only backends marked as production-ready will run.
     /// </summary>
-    public const bool EnableExperimentalBackends = false;
+    public const bool EnableExtendedBackends = false;
 
     // ==========================================
     // BACKEND FEATURE FLAGS / KILL SWITCHES
@@ -61,9 +61,9 @@ public static class AppConfig
     /// <summary>
     /// Determines whether the requested backend is permitted to execute.
     /// </summary>
-    public static bool IsBackendEnabled(TargetBackend backend, bool allowExperimental = false)
+    public static bool IsBackendEnabled(TargetBackend backend, bool allowExtended = false)
     {
-        if (EnableExperimentalBackends || allowExperimental)
+        if (EnableExtendedBackends || allowExtended)
             return true;
 
         return backend switch

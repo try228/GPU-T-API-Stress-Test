@@ -23,6 +23,7 @@ public enum TargetBackend
 
     // Direct3D 7
     D7vk,
+    WineD3d7,
 
     // Direct3D 9
     Dxvk9,

@@ -43,6 +43,7 @@ public static class BackendRouter
 
             // Direct3D 7
             "dx7" or "d7vk" or "d3d7" => TargetBackend.D7vk,
+            "wd3d_7" or "wd3d-7" or "wined3d_7" or "wined3d-7" or "wined3d7" => TargetBackend.WineD3d7,
 
             // Direct3D 9
             "dxvk_9" or "dxvk-9" or "dxvk9" or "dx9" or "d3d9" => TargetBackend.Dxvk9,
@@ -56,7 +57,7 @@ public static class BackendRouter
             "vkd3d" or "vkd3d_w" or "vkd3d-wine" => TargetBackend.Vkd3d,
             "vkd3d_p" or "vkd3d-proton" or "vkd3dp" or "dx12" or "d3d12" => TargetBackend.Vkd3dP,
 
-            _ => throw new ArgumentException($"Unknown backend identifier '{rawInput}'. Supported: gl, gles, vk, zink, zink_es, cl, mesa_cl, cuda, rocm, oapi, dx7, dxvk_9, dxvk_11, wd3d_9, wd3d_11, vkd3d, vkd3d_p.")
+            _ => throw new ArgumentException($"Unknown backend identifier '{rawInput}'. Supported: gl, gles, vk, zink, zink_es, cl, mesa_cl, cuda, rocm, oapi, dx7, wd3d_7, dxvk_9, dxvk_11, wd3d_9, wd3d_11, vkd3d, vkd3d_p.")
         };
     }
 

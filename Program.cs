@@ -52,7 +52,7 @@ public static class Program
         int duration = 0;
         bool useNativeD3D = false;
         bool enableDebug = false;
-        bool allowExperimental = false;
+        bool allowExtended = false;
         MockGpuTarget mockGpu = MockGpuTarget.None;
 
         for (int i = 0; i < args.Length; i++)
@@ -88,9 +88,9 @@ public static class Program
             {
                 Environment.SetEnvironmentVariable("GPUT_RUNTIME", arg.Substring(arg.IndexOf('=') + 1));
             }
-            else if (arg is "--experimental" or "--allow-experimental" or "-exp")
+            else if (arg is "--extended" or "--experimental" or "--allow-experimental" or "-exp")
             {
-                allowExperimental = true;
+                allowExtended = true;
             }
             else if (arg is "--debug" or "-dbg" or "--vk-debug")
             {
@@ -108,10 +108,11 @@ public static class Program
             }
         }
 
-        if (Environment.GetEnvironmentVariable("GPUT_EXPERIMENTAL") == "1" ||
+        if (Environment.GetEnvironmentVariable("GPUT_EXTENDED") == "1" ||
+            Environment.GetEnvironmentVariable("GPUT_EXPERIMENTAL") == "1" ||
             Environment.GetEnvironmentVariable("GPUT_EXPERIMENTAL_D3D") == "1")
         {
-            allowExperimental = true;
+            allowExtended = true;
             useNativeD3D = true;
         }
 
@@ -131,12 +132,12 @@ public static class Program
             var backend = BackendRouter.ParseBackend(backendStr);
 
             // Verify killswitches / feature flags
-            if (!AppConfig.IsBackendEnabled(backend, allowExperimental))
+            if (!AppConfig.IsBackendEnabled(backend, allowExtended))
             {
                 Console.ForegroundColor = ConsoleColor.Yellow;
                 Console.WriteLine($"\n[Agent] Backend '{backend}' is currently disabled by AppConfig killswitch.");
                 Console.WriteLine($"[Agent] Current status: {AppConfig.GetBackendStatus(backend)}");
-                Console.WriteLine("[Agent] To force execution of experimental backends, pass '--experimental' or set GPUT_EXPERIMENTAL=1.\n");
+                Console.WriteLine("[Agent] To force execution of extended backends, pass '--extended' or set GPUT_EXTENDED=1.\n");
                 Console.ResetColor();
                 return 1;
             }
@@ -176,10 +177,10 @@ public static class Program
 
             Console.WriteLine("=== GPU-T Benchmark & Stress Test Sidecar (Native AOT) ===");
             Console.WriteLine($"[Agent] Target Backend: {backend} ({AppConfig.GetBackendStatus(backend)})");
-            if (allowExperimental)
+            if (allowExtended)
             {
                 Console.ForegroundColor = ConsoleColor.DarkYellow;
-                Console.WriteLine("[Agent] Experimental backends override is ACTIVE.");
+                Console.WriteLine("[Agent] Extended backends override is ACTIVE.");
                 Console.ResetColor();
             }
             if (enableDebug)
@@ -229,6 +230,11 @@ public static class Program
                     var d7Runtime = BackendRouter.ResolveRuntime(backend, RuntimeScanner.DiscoverAll());
                     if (d7Runtime == null) return 1;
                     DirectXRunner.LaunchPayload(d7Runtime, "dx7", D3DTranslationLayer.Dxvk, targetGpu, duration, lifecycle.Token);
+                    break;
+                case TargetBackend.WineD3d7:
+                    var wd7Runtime = BackendRouter.ResolveRuntime(backend, RuntimeScanner.DiscoverAll());
+                    if (wd7Runtime == null) return 1;
+                    DirectXRunner.LaunchPayload(wd7Runtime, "dx7", D3DTranslationLayer.WineD3D, targetGpu, duration, lifecycle.Token);
                     break;
 
                 // Direct3D 9
@@ -363,7 +369,7 @@ public static class Program
         Console.WriteLine("  -r, --runtime <name|idx> Select Wine/Proton runtime (e.g. wine, proton, 1, 2)");
         Console.WriteLine("  -d, --duration <sec>    Initial test duration in seconds (0 = unlimited)");
         Console.WriteLine("  -m, --mock-gpu <vendor> Simulate virtual GPU architecture (nvidia, intel, rdna3, pascal)");
-        Console.WriteLine("      --experimental      Bypass AppConfig killswitches for testing unfinished backends");
+        Console.WriteLine("      --extended          Enable extended APIs and backends");
         Console.WriteLine("      --debug, -dbg       Enable Vulkan debug messenger (VK_EXT_debug_utils) callback logging");
         Console.WriteLine("      --list-gpus         Print list of all detected GPU devices and exit");
         Console.WriteLine("  -h, --help              Show this help information");
