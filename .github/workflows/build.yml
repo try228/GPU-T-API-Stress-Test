@@ -34,6 +34,8 @@ jobs:
             curl -sSL "$SLANG_URL" | tar -xz -C "$PWD/.tools/shader-slang"
           fi
           echo "$PWD/.tools/shader-slang/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.tools/glslang/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.tools/spirv-tools/bin" >> "$GITHUB_PATH"
       - name: Build sidecar
         run: dotnet publish -c Release -r linux-x64 -o ./publish
       - name: Build Direct3D payloads
