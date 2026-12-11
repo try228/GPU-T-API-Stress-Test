@@ -291,18 +291,14 @@ public static unsafe partial class DX11Runner
                     }
                     unmap(context, stagingTexture, 0);
 
-                    int passes = isBenchmarking ? 1024 : 1;
-                    for (int p = 0; p < passes; p++)
-                    {
-                        copyResource(context, backBuffer, stagingTexture);
-                    }
+                    copyResource(context, backBuffer, stagingTexture);
                 }
             }
 
             if (isBenchmarking && workloads.Count != 0)
             {
                 int draws = 0;
-                foreach (IDx11Workload item in workloads) { item.Run(context, 128); draws += 128; }
+                foreach (IDx11Workload item in workloads) { item.Run(context, 16); draws += 16; }
                 totalFrames += (ulong)draws;
             }
             int presentRes = present(swapChain, 0, 0);

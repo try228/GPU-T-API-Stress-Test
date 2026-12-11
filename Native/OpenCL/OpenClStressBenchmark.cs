@@ -375,7 +375,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         nint* platforms = stackalloc nint[(int)numPlatforms];
         OpenClNative.clGetPlatformIDs(numPlatforms, platforms, null);
 
-        List<(nint Platform, nint Device, string DevName, string PlatformName)> deviceList = new();
+        List<(nint Platform, nint Device, string DevName, string BoardName, string DevVendor, string PlatformName)> deviceList = new();
         nint* devicesBuffer = stackalloc nint[64]; // CA2014 fixed: allocated outside loop
 
         Console.ForegroundColor = ConsoleColor.Cyan;
@@ -385,8 +385,12 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         {
             string pName = GetClPlatformInfo(platforms[i], OpenClNative.CL_PLATFORM_NAME);
             string pVendor = GetClPlatformInfo(platforms[i], OpenClNative.CL_PLATFORM_VENDOR);
+            bool isMesaPlatform = pName.Contains("rusticl", StringComparison.OrdinalIgnoreCase) ||
+                                  pVendor.Contains("Mesa", StringComparison.OrdinalIgnoreCase);
 
-            if (isRusticl && !pName.Contains("rusticl", StringComparison.OrdinalIgnoreCase))
+            if (isRusticl && !isMesaPlatform)
+                continue;
+            if (!isRusticl && isMesaPlatform)
                 continue;
 
             uint devCount = 0;
@@ -399,8 +403,11 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
             for (uint d = 0; d < queryCount; d++)
             {
                 string dName = GetClDeviceInfo(devicesBuffer[d], OpenClNative.CL_DEVICE_NAME);
-                Console.WriteLine($"  [{deviceList.Count}] {dName} on Platform \"{pName}\" ({pVendor})");
-                deviceList.Add((platforms[i], devicesBuffer[d], dName, pName));
+                string boardName = GetClDeviceInfo(devicesBuffer[d], 0x4038u); // CL_DEVICE_BOARD_NAME_AMD
+                string dVendor = GetClDeviceInfo(devicesBuffer[d], OpenClNative.CL_DEVICE_VENDOR);
+                string displayName = string.IsNullOrWhiteSpace(boardName) ? dName : $"{dName} ({boardName})";
+                Console.WriteLine($"  [{deviceList.Count}] {displayName} on Platform \"{pName}\" ({pVendor})");
+                deviceList.Add((platforms[i], devicesBuffer[d], dName, boardName, dVendor, pName));
             }
         }
         Console.ResetColor();
@@ -428,7 +435,28 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
             {
                 var entry = deviceList[i];
                 if (entry.DevName.Contains(gpuArg, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(entry.BoardName) && entry.BoardName.Contains(gpuArg, StringComparison.OrdinalIgnoreCase)) ||
                     entry.PlatformName.Contains(gpuArg, StringComparison.OrdinalIgnoreCase))
+                {
+                    return (entry.Platform, entry.Device, entry.DevName, entry.PlatformName, i);
+                }
+            }
+
+            // Fallback: vendor-level match (e.g. "AMD Radeon RX 7900 GRE" -> "gfx1100" on AMD platform)
+            bool wantsAmd = gpuArg.Contains("AMD", StringComparison.OrdinalIgnoreCase) ||
+                            gpuArg.Contains("Radeon", StringComparison.OrdinalIgnoreCase);
+            bool wantsNvidia = gpuArg.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
+                               gpuArg.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
+                               gpuArg.Contains("RTX", StringComparison.OrdinalIgnoreCase);
+            bool wantsIntel = gpuArg.Contains("Intel", StringComparison.OrdinalIgnoreCase) ||
+                              gpuArg.Contains("Arc", StringComparison.OrdinalIgnoreCase);
+
+            for (int i = 0; i < deviceList.Count; i++)
+            {
+                var entry = deviceList[i];
+                if ((wantsAmd && (entry.DevVendor.Contains("AMD", StringComparison.OrdinalIgnoreCase) || entry.DevVendor.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase) || entry.PlatformName.Contains("AMD", StringComparison.OrdinalIgnoreCase))) ||
+                    (wantsNvidia && (entry.DevVendor.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || entry.PlatformName.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))) ||
+                    (wantsIntel && (entry.DevVendor.Contains("Intel", StringComparison.OrdinalIgnoreCase) || entry.PlatformName.Contains("Intel", StringComparison.OrdinalIgnoreCase))))
                 {
                     return (entry.Platform, entry.Device, entry.DevName, entry.PlatformName, i);
                 }
@@ -460,10 +488,11 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
     private static string GetClDeviceInfo(nint device, uint param)
     {
         nuint size = 0;
-        OpenClNative.clGetDeviceInfo(device, param, 0, null, &size);
-        if (size == 0) return "";
+        int res = OpenClNative.clGetDeviceInfo(device, param, 0, null, &size);
+        if (res != OpenClNative.CL_SUCCESS || size == 0) return "";
         byte* buffer = stackalloc byte[(int)size];
-        OpenClNative.clGetDeviceInfo(device, param, size, buffer, null);
+        res = OpenClNative.clGetDeviceInfo(device, param, size, buffer, null);
+        if (res != OpenClNative.CL_SUCCESS) return "";
         return Marshal.PtrToStringUTF8((nint)buffer) ?? Marshal.PtrToStringAnsi((nint)buffer) ?? "";
     }
 
