@@ -17,7 +17,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake gcc-mingw-w64-i686 patchelf wget gnupg2
+        run: sudo apt-get update && sudo apt-get install -y cmake gcc-mingw-w64-i686 patchelf wget gnupg2 glslang-tools spirv-tools
       - name: Install ROCm HIP SDK & HIP RT
         continue-on-error: true
         run: |
