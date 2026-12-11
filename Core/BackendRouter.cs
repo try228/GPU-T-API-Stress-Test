@@ -105,6 +105,22 @@ public static class BackendRouter
 
         if (filtered.Count == 1) return filtered[0];
 
+        string? envRuntime = Environment.GetEnvironmentVariable("GPUT_RUNTIME");
+        if (!string.IsNullOrWhiteSpace(envRuntime))
+        {
+            if (int.TryParse(envRuntime, out int envIdx) && envIdx >= 1 && envIdx <= filtered.Count)
+                return filtered[envIdx - 1];
+
+            var byMatch = filtered.FirstOrDefault(r =>
+                r.Name.Contains(envRuntime, StringComparison.OrdinalIgnoreCase) ||
+                r.ExecutablePath.Contains(envRuntime, StringComparison.OrdinalIgnoreCase));
+            if (byMatch != null)
+            {
+                Console.WriteLine($"[Agent] Selected Runtime via --runtime: {byMatch.Name} ({byMatch.ExecutablePath})");
+                return byMatch;
+            }
+        }
+
         Console.WriteLine("\n==================================================");
         Console.WriteLine($" Compatible runtimes for [{backend}]:");
         for (int i = 0; i < filtered.Count; i++)
