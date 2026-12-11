@@ -18,6 +18,8 @@
   <ItemGroup>
     <Compile Remove="Payloads/**" />
     <None Remove="Payloads/**" />
+    <Content Include="bin/$(Configuration)/net10.0/payloads/d3d_stress.exe" Condition="Exists('bin/$(Configuration)/net10.0/payloads/d3d_stress.exe')" CopyToPublishDirectory="PreserveNewest" Link="payloads/d3d_stress.exe" />
+    <Content Include="bin/$(Configuration)/net10.0/payloads/d3d7_stress.exe" Condition="Exists('bin/$(Configuration)/net10.0/payloads/d3d7_stress.exe')" CopyToPublishDirectory="PreserveNewest" Link="payloads/d3d7_stress.exe" />
   </ItemGroup>
 
   <!-- NuGet Dependencies -->

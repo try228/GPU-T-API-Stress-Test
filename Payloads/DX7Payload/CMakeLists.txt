@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(d3d7_stress C)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    message(FATAL_ERROR "Build d3d7_stress for 32-bit Windows (MSVC: cmake -A Win32).")
+endif()
+add_executable(d3d7_stress dx7_stress.c)
+target_link_libraries(d3d7_stress PRIVATE ddraw dxguid user32)

@@ -164,3 +164,23 @@ Use `--mock-gpu` to test device probing, UI layout, and RT matrix locking withou
 * **CUDA Backend:** Automatically detects if running on native NVIDIA hardware or through ZLUDA on AMD/Intel GPUs.
 * **Rusticl:** Expect a brief delay on startup while OpenCL kernels are JIT-compiled by Clang/LLVM.
 ```
+
+---
+
+## Hardware Verification & Packaging
+
+### Verified on Local Hardware
+* **AMD Radeon RX 7900 GRE (RADV NAVI31):**
+  * Vulkan (`-b vk`) compute (`--mode alu_int32`) and hardware ray tracing (`--mode rt_query`) verified.
+  * DirectX 11 (`d3d_stress.exe --api dx11`) verified under `proton-cachyos-native` with DXVK (`WINEDLLOVERRIDES=d3d11,dxgi,d3d9=n,b`, `PROTON_USE_WINED3D=0`).
+* **Intel UHD Graphics 750:**
+  * oneAPI / Level Zero (`-b oneapi --experimental`) device initialization verified; requires an active display/Wayland/X11 session for the GLFW window.
+
+### Built / Supported in CI (Awaiting Target Hardware)
+* **NVIDIA RTX (OptiX, CUDA, NV1/NV2 Matrix, Legacy RT):** Built and supported in CI; requires an NVIDIA GPU + driver (`libcuda.so.1`).
+* **Intel Arc (XMX, Level Zero RT):** Built and supported in CI; requires Intel Arc hardware + Level Zero RT runtime.
+
+### Host & CI Build Requirements
+* **ROCm & ZLUDA (`-b rocm`, `-b cuda` via ZLUDA):** Requires `hip-runtime-amd` (`/opt/rocm/lib/libamdhip64.so`) on the host. `scripts/bundle_rocm_runtime.sh` also requires `libamdhip64.so` to bundle ROCm runtime libraries.
+* **Windows DX11/DX12 Payload (`Payloads/D3DPayload`):** Native AOT `win-x64` compilation is not supported on Linux (`Cross-OS native compilation is not supported`); CI builds this on `windows-latest`.
+* **Windows DX7 Payload (`Payloads/DX7Payload/dx7_stress.c`):** Requires `mingw-w64` (`i686-w64-mingw32-gcc` with Win32 headers) to compile the x86 `d3d7_stress.exe` binary.

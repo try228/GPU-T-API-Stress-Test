@@ -41,6 +41,9 @@ public static class BackendRouter
             "rocm" or "hip" or "amd" => TargetBackend.Rocm,
             "oapi" or "oneapi" or "level0" or "levelzero" or "ze" or "intel" => TargetBackend.Oapi,
 
+            // Direct3D 7
+            "dx7" or "d7vk" or "d3d7" => TargetBackend.D7vk,
+
             // Direct3D 9
             "dxvk_9" or "dxvk-9" or "dxvk9" or "dx9" or "d3d9" => TargetBackend.Dxvk9,
             "wd3d_9" or "wd3d-9" or "wined3d_9" or "wined3d-9" or "wined3d9" => TargetBackend.Wd3d9,
@@ -53,7 +56,7 @@ public static class BackendRouter
             "vkd3d" or "vkd3d_w" or "vkd3d-wine" => TargetBackend.Vkd3d,
             "vkd3d_p" or "vkd3d-proton" or "vkd3dp" or "dx12" or "d3d12" => TargetBackend.Vkd3dP,
 
-            _ => throw new ArgumentException($"Unknown backend identifier '{rawInput}'. Supported: gl, gles, vk, zink, zink_es, cl, mesa_cl, cuda, rocm, oapi, dxvk_9, dxvk_11, wd3d_9, wd3d_11, vkd3d, vkd3d_p.")
+            _ => throw new ArgumentException($"Unknown backend identifier '{rawInput}'. Supported: gl, gles, vk, zink, zink_es, cl, mesa_cl, cuda, rocm, oapi, dx7, dxvk_9, dxvk_11, wd3d_9, wd3d_11, vkd3d, vkd3d_p.")
         };
     }
 
@@ -84,6 +87,7 @@ public static class BackendRouter
     {
         List<RuntimeEnvironment> filtered = backend switch
         {
+            TargetBackend.D7vk => available.Where(r => D7vkProton.GetEnableFlag(r) != null).ToList(),
             TargetBackend.Vkd3d => available.Where(r => r.Type == RuntimeType.Wine).ToList(),
             TargetBackend.Vkd3dP => available.Where(r => r.Type == RuntimeType.Proton).ToList(),
             TargetBackend.Dxvk9 or TargetBackend.Dxvk11 or TargetBackend.Wd3d9 or TargetBackend.Wd3d11 => available.ToList(),

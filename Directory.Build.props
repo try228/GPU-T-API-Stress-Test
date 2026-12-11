@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <EnableWorkloads>false</EnableWorkloads>
+  </PropertyGroup>
+</Project>

@@ -25,6 +25,9 @@ public static class RuntimeScanner
         // 3. Steam Proton (Flatpak)
         ProbeSteamProton(Path.Combine(home, ".var/app/com.valvesoftware.Steam/data/Steam"), runtimes);
 
+        string configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") ?? Path.Combine(home, ".config");
+        ProbeDirectoryProton(Path.Combine(configHome, "heroic/tools/proton"), runtimes);
+
         // 4. Lutris Wine & Proton Runners
         ProbeLutrisRunners(Path.Combine(home, ".local/share/lutris/runners"), runtimes);
 

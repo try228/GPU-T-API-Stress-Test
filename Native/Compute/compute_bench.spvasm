@@ -1,0 +1,565 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos LLVM/SPIR-V Translator; 14
+; Bound: 440
+; Schema: 0
+               OpCapability Addresses
+               OpCapability Linkage
+               OpCapability Kernel
+               OpCapability Int64
+               OpCapability Int8
+          %1 = OpExtInstImport "OpenCL.std"
+               OpMemoryModel Physical64 OpenCL
+               OpEntryPoint Kernel %13 "bench_fp32" %__spirv_BuiltInGlobalInvocationId
+               OpEntryPoint Kernel %121 "bench_int32" %__spirv_BuiltInGlobalInvocationId
+               OpEntryPoint Kernel %223 "init_stream" %__spirv_BuiltInGlobalInvocationId
+               OpEntryPoint Kernel %271 "bench_stream" %__spirv_BuiltInGlobalInvocationId
+               OpEntryPoint Kernel %323 "init_chase" %__spirv_BuiltInGlobalInvocationId
+               OpEntryPoint Kernel %393 "bench_chase"
+               OpExecutionMode %13 ContractionOff
+               OpSource OpenCL_C 102000
+               OpName %__spirv_BuiltInGlobalInvocationId "__spirv_BuiltInGlobalInvocationId"
+               OpName %__clang_ocl_kern_imp_bench_fp32 "__clang_ocl_kern_imp_bench_fp32"
+               OpName %__clang_ocl_kern_imp_bench_int32 "__clang_ocl_kern_imp_bench_int32"
+               OpName %_preheader ".preheader"
+               OpName %_loopexit ".loopexit"
+               OpName %__clang_ocl_kern_imp_init_stream "__clang_ocl_kern_imp_init_stream"
+               OpName %_preheader_0 ".preheader"
+               OpName %_loopexit_0 ".loopexit"
+               OpName %_preheader_1 ".preheader"
+               OpName %_loopexit_1 ".loopexit"
+               OpName %__clang_ocl_kern_imp_bench_stream "__clang_ocl_kern_imp_bench_stream"
+               OpName %_preheader_2 ".preheader"
+               OpName %_loopexit_2 ".loopexit"
+               OpName %_preheader_3 ".preheader"
+               OpName %_loopexit_3 ".loopexit"
+               OpName %__clang_ocl_kern_imp_init_chase "__clang_ocl_kern_imp_init_chase"
+               OpName %_preheader_4 ".preheader"
+               OpName %_loopexit_4 ".loopexit"
+               OpName %__clang_ocl_kern_imp_bench_chase "__clang_ocl_kern_imp_bench_chase"
+               OpDecorate %__spirv_BuiltInGlobalInvocationId LinkageAttributes "__spirv_BuiltInGlobalInvocationId" Import
+               OpDecorate %__spirv_BuiltInGlobalInvocationId Constant
+               OpDecorate %__spirv_BuiltInGlobalInvocationId BuiltIn GlobalInvocationId
+               OpDecorate %14 FuncParamAttr NoCapture
+               OpDecorate %14 Alignment 4
+               OpDecorate %32 FPFastMathMode NotNaN
+               OpDecorate %__clang_ocl_kern_imp_bench_fp32 LinkageAttributes "__clang_ocl_kern_imp_bench_fp32" Export
+               OpDecorate %79 FuncParamAttr NoCapture
+               OpDecorate %79 Alignment 4
+               OpDecorate %91 FPFastMathMode NotNaN
+               OpDecorate %122 FuncParamAttr NoCapture
+               OpDecorate %122 Alignment 4
+               OpDecorate %__clang_ocl_kern_imp_bench_int32 LinkageAttributes "__clang_ocl_kern_imp_bench_int32" Export
+               OpDecorate %176 FuncParamAttr NoCapture
+               OpDecorate %176 Alignment 4
+               OpDecorate %224 FuncParamAttr NoCapture
+               OpDecorate %224 Alignment 4
+               OpDecorate %__clang_ocl_kern_imp_init_stream LinkageAttributes "__clang_ocl_kern_imp_init_stream" Export
+               OpDecorate %250 FuncParamAttr NoCapture
+               OpDecorate %250 Alignment 4
+               OpDecorate %272 FuncParamAttr NoCapture
+               OpDecorate %272 Alignment 4
+               OpDecorate %__clang_ocl_kern_imp_bench_stream LinkageAttributes "__clang_ocl_kern_imp_bench_stream" Export
+               OpDecorate %299 FuncParamAttr NoCapture
+               OpDecorate %299 Alignment 4
+               OpDecorate %324 FuncParamAttr NoCapture
+               OpDecorate %324 Alignment 4
+               OpDecorate %__clang_ocl_kern_imp_init_chase LinkageAttributes "__clang_ocl_kern_imp_init_chase" Export
+               OpDecorate %361 FuncParamAttr NoCapture
+               OpDecorate %361 Alignment 4
+               OpDecorate %394 Alignment 4
+               OpDecorate %__clang_ocl_kern_imp_bench_chase LinkageAttributes "__clang_ocl_kern_imp_bench_chase" Export
+               OpDecorate %418 Alignment 4
+               OpDecorate %394 Volatile
+      %ulong = OpTypeInt 64 0
+      %uchar = OpTypeInt 8 0
+       %uint = OpTypeInt 32 0
+    %ulong_4 = OpConstant %ulong 4
+    %ulong_0 = OpConstant %ulong 0
+  %uint_1023 = OpConstant %uint 1023
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+   %uint_255 = OpConstant %uint 255
+%ulong_4294967295 = OpConstant %ulong 4294967295
+%uint_2654435769 = OpConstant %uint 2654435769
+%uint_305419896 = OpConstant %uint 305419896
+%uint_4294967295 = OpConstant %uint 4294967295
+%uint_1664525 = OpConstant %uint 1664525
+     %uint_7 = OpConstant %uint 7
+%uint_33554432 = OpConstant %uint 33554432
+%uint_2654435761 = OpConstant %uint 2654435761
+%uint_1048576 = OpConstant %uint 1048576
+%uint_32505856 = OpConstant %uint 32505856
+%ulong_134217728 = OpConstant %ulong 134217728
+%uint_16777216 = OpConstant %uint 16777216
+ %uint_65521 = OpConstant %uint 65521
+%uint_16777215 = OpConstant %uint 16777215
+%uint_15728640 = OpConstant %uint 15728640
+%ulong_67108864 = OpConstant %ulong 67108864
+%uint_262143 = OpConstant %uint 262143
+    %v3ulong = OpTypeVector %ulong 3
+%_ptr_Input_v3ulong = OpTypePointer Input %v3ulong
+       %void = OpTypeVoid
+%_arr_uchar_ulong_4 = OpTypeArray %uchar %ulong_4
+%_ptr_CrossWorkgroup__arr_uchar_ulong_4 = OpTypePointer CrossWorkgroup %_arr_uchar_ulong_4
+         %12 = OpTypeFunction %void %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %uint
+       %bool = OpTypeBool
+      %float = OpTypeFloat 32
+%_ptr_CrossWorkgroup_float = OpTypePointer CrossWorkgroup %float
+%_ptr_CrossWorkgroup_uint = OpTypePointer CrossWorkgroup %uint
+%_ptr_CrossWorkgroup_uchar = OpTypePointer CrossWorkgroup %uchar
+        %392 = OpTypeFunction %void %_ptr_CrossWorkgroup_uchar %uint
+%__spirv_BuiltInGlobalInvocationId = OpVariable %_ptr_Input_v3ulong Input
+       %true = OpConstantTrue %bool
+%float_0_0009765625 = OpConstant %float 0.0009765625
+%float_0_709999979 = OpConstant %float 0.709999979
+%float_0_375 = OpConstant %float 0.375
+%float_n0_25 = OpConstant %float -0.25
+%float_0_0700000003 = OpConstant %float 0.0700000003
+%float_0_910000026 = OpConstant %float 0.910000026
+%float_0_0900000036 = OpConstant %float 0.0900000036
+%float_0_889999986 = OpConstant %float 0.889999986
+%float_0_109999999 = OpConstant %float 0.109999999
+%float_0_870000005 = OpConstant %float 0.870000005
+%float_0_129999995 = OpConstant %float 0.129999995
+%float_0_850000024 = OpConstant %float 0.850000024
+         %13 = OpFunction %void None %12
+         %14 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+         %15 = OpFunctionParameter %uint
+         %16 = OpLabel
+         %19 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+         %20 = OpCompositeExtract %ulong %19 0
+         %24 = OpSelect %ulong %true %20 %ulong_0
+         %25 = OpUConvert %uint %24
+         %26 = OpIAdd %uint %15 %25
+         %28 = OpBitwiseAnd %uint %26 %uint_1023
+         %30 = OpConvertUToF %float %28
+         %32 = OpFMul %float %30 %float_0_0009765625
+         %34 = OpFSub %float %float_0_709999979 %32
+         %36 = OpFAdd %float %32 %float_0_375
+         %38 = OpFAdd %float %32 %float_n0_25
+               OpBranch %17
+         %17 = OpLabel
+         %41 = OpPhi %uint %uint_0 %16 %40 %17
+         %43 = OpPhi %float %38 %16 %42 %17
+         %45 = OpPhi %float %36 %16 %44 %17
+         %47 = OpPhi %float %34 %16 %46 %17
+         %49 = OpPhi %float %32 %16 %48 %17
+         %51 = OpFMul %float %47 %float_0_0700000003
+         %48 = OpExtInst %float %1 fma %49 %float_0_910000026 %51
+         %55 = OpFMul %float %45 %float_0_0900000036
+         %46 = OpExtInst %float %1 fma %47 %float_0_889999986 %55
+         %59 = OpFMul %float %43 %float_0_109999999
+         %44 = OpExtInst %float %1 fma %45 %float_0_870000005 %59
+         %63 = OpFMul %float %48 %float_0_129999995
+         %42 = OpExtInst %float %1 fma %43 %float_0_850000024 %63
+         %40 = OpIAdd %uint %41 %uint_1
+         %69 = OpULessThan %bool %41 %uint_255
+               OpLoopMerge %18 %17 DontUnroll
+               OpBranchConditional %69 %17 %18
+         %18 = OpLabel
+         %70 = OpFAdd %float %48 %46
+         %71 = OpFAdd %float %70 %44
+         %72 = OpFAdd %float %71 %42
+         %74 = OpBitwiseAnd %ulong %24 %ulong_4294967295
+         %75 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %14 %74
+         %77 = OpBitcast %_ptr_CrossWorkgroup_float %75
+               OpStore %77 %72 Aligned 4
+               OpReturn
+               OpFunctionEnd
+%__clang_ocl_kern_imp_bench_fp32 = OpFunction %void Inline %12
+         %79 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+         %80 = OpFunctionParameter %uint
+         %81 = OpLabel
+         %84 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+         %85 = OpCompositeExtract %ulong %84 0
+         %86 = OpSelect %ulong %true %85 %ulong_0
+         %87 = OpUConvert %uint %86
+         %88 = OpIAdd %uint %80 %87
+         %89 = OpBitwiseAnd %uint %88 %uint_1023
+         %90 = OpConvertUToF %float %89
+         %91 = OpFMul %float %90 %float_0_0009765625
+         %92 = OpFSub %float %float_0_709999979 %91
+         %93 = OpFAdd %float %91 %float_0_375
+         %94 = OpFAdd %float %91 %float_n0_25
+               OpBranch %82
+         %82 = OpLabel
+        %106 = OpPhi %uint %uint_0 %81 %105 %82
+        %107 = OpPhi %float %94 %81 %100 %82
+        %108 = OpPhi %float %93 %81 %98 %82
+        %109 = OpPhi %float %92 %81 %96 %82
+        %110 = OpPhi %float %91 %81 %95 %82
+        %111 = OpFMul %float %109 %float_0_0700000003
+         %95 = OpExtInst %float %1 fma %110 %float_0_910000026 %111
+        %113 = OpFMul %float %108 %float_0_0900000036
+         %96 = OpExtInst %float %1 fma %109 %float_0_889999986 %113
+        %115 = OpFMul %float %107 %float_0_109999999
+         %98 = OpExtInst %float %1 fma %108 %float_0_870000005 %115
+        %117 = OpFMul %float %95 %float_0_129999995
+        %100 = OpExtInst %float %1 fma %107 %float_0_850000024 %117
+        %105 = OpIAdd %uint %106 %uint_1
+        %120 = OpULessThan %bool %106 %uint_255
+               OpLoopMerge %83 %82 DontUnroll
+               OpBranchConditional %120 %82 %83
+         %83 = OpLabel
+         %97 = OpFAdd %float %95 %96
+         %99 = OpFAdd %float %97 %98
+        %101 = OpFAdd %float %99 %100
+        %102 = OpBitwiseAnd %ulong %86 %ulong_4294967295
+        %103 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %79 %102
+        %104 = OpBitcast %_ptr_CrossWorkgroup_float %103
+               OpStore %104 %101 Aligned 4
+               OpReturn
+               OpFunctionEnd
+        %121 = OpFunction %void None %12
+        %122 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %123 = OpFunctionParameter %uint
+        %124 = OpLabel
+        %127 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %128 = OpCompositeExtract %ulong %127 0
+        %129 = OpSelect %ulong %true %128 %ulong_0
+        %130 = OpUConvert %uint %129
+        %131 = OpIAdd %uint %123 %130
+        %133 = OpBitwiseXor %uint %130 %uint_2654435769
+        %135 = OpBitwiseXor %uint %130 %uint_305419896
+        %137 = OpBitwiseXor %uint %130 %uint_4294967295
+               OpBranch %125
+        %125 = OpLabel
+        %139 = OpPhi %uint %uint_0 %124 %138 %125
+        %141 = OpPhi %uint %137 %124 %140 %125
+        %143 = OpPhi %uint %135 %124 %142 %125
+        %145 = OpPhi %uint %133 %124 %144 %125
+        %147 = OpPhi %uint %131 %124 %146 %125
+        %149 = OpIMul %uint %147 %uint_1664525
+        %150 = OpIAdd %uint %149 %145
+        %152 = OpShiftRightLogical %uint %141 %uint_7
+        %146 = OpBitwiseXor %uint %152 %150
+        %154 = OpIMul %uint %145 %uint_1664525
+        %155 = OpIAdd %uint %154 %143
+        %156 = OpShiftRightLogical %uint %146 %uint_7
+        %144 = OpBitwiseXor %uint %156 %155
+        %158 = OpIMul %uint %143 %uint_1664525
+        %159 = OpIAdd %uint %158 %141
+        %160 = OpShiftRightLogical %uint %144 %uint_7
+        %142 = OpBitwiseXor %uint %160 %159
+        %162 = OpIMul %uint %141 %uint_1664525
+        %163 = OpIAdd %uint %146 %162
+        %164 = OpShiftRightLogical %uint %142 %uint_7
+        %140 = OpBitwiseXor %uint %164 %163
+        %138 = OpIAdd %uint %139 %uint_1
+        %167 = OpULessThan %bool %139 %uint_255
+               OpLoopMerge %126 %125 DontUnroll
+               OpBranchConditional %167 %125 %126
+        %126 = OpLabel
+        %168 = OpBitwiseXor %uint %144 %146
+        %169 = OpBitwiseXor %uint %168 %142
+        %170 = OpBitwiseXor %uint %169 %140
+        %171 = OpBitwiseAnd %ulong %129 %ulong_4294967295
+        %172 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %122 %171
+        %174 = OpBitcast %_ptr_CrossWorkgroup_uint %172
+               OpStore %174 %170 Aligned 4
+               OpReturn
+               OpFunctionEnd
+%__clang_ocl_kern_imp_bench_int32 = OpFunction %void Inline %12
+        %176 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %177 = OpFunctionParameter %uint
+        %178 = OpLabel
+        %181 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %182 = OpCompositeExtract %ulong %181 0
+        %183 = OpSelect %ulong %true %182 %ulong_0
+        %184 = OpUConvert %uint %183
+        %185 = OpIAdd %uint %177 %184
+        %186 = OpBitwiseXor %uint %184 %uint_2654435769
+        %187 = OpBitwiseXor %uint %184 %uint_305419896
+        %188 = OpBitwiseXor %uint %184 %uint_4294967295
+               OpBranch %179
+        %179 = OpLabel
+        %200 = OpPhi %uint %uint_0 %178 %199 %179
+        %201 = OpPhi %uint %188 %178 %194 %179
+        %202 = OpPhi %uint %187 %178 %192 %179
+        %203 = OpPhi %uint %186 %178 %189 %179
+        %204 = OpPhi %uint %185 %178 %190 %179
+        %205 = OpIMul %uint %204 %uint_1664525
+        %206 = OpIAdd %uint %205 %203
+        %207 = OpShiftRightLogical %uint %201 %uint_7
+        %190 = OpBitwiseXor %uint %207 %206
+        %209 = OpIMul %uint %203 %uint_1664525
+        %210 = OpIAdd %uint %209 %202
+        %211 = OpShiftRightLogical %uint %190 %uint_7
+        %189 = OpBitwiseXor %uint %211 %210
+        %213 = OpIMul %uint %202 %uint_1664525
+        %214 = OpIAdd %uint %213 %201
+        %215 = OpShiftRightLogical %uint %189 %uint_7
+        %192 = OpBitwiseXor %uint %215 %214
+        %217 = OpIMul %uint %201 %uint_1664525
+        %218 = OpIAdd %uint %190 %217
+        %219 = OpShiftRightLogical %uint %192 %uint_7
+        %194 = OpBitwiseXor %uint %219 %218
+        %199 = OpIAdd %uint %200 %uint_1
+        %222 = OpULessThan %bool %200 %uint_255
+               OpLoopMerge %180 %179 DontUnroll
+               OpBranchConditional %222 %179 %180
+        %180 = OpLabel
+        %191 = OpBitwiseXor %uint %189 %190
+        %193 = OpBitwiseXor %uint %191 %192
+        %195 = OpBitwiseXor %uint %193 %194
+        %196 = OpBitwiseAnd %ulong %183 %ulong_4294967295
+        %197 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %176 %196
+        %198 = OpBitcast %_ptr_CrossWorkgroup_uint %197
+               OpStore %198 %195 Aligned 4
+               OpReturn
+               OpFunctionEnd
+        %223 = OpFunction %void None %12
+        %224 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %225 = OpFunctionParameter %uint
+        %226 = OpLabel
+        %231 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %232 = OpCompositeExtract %ulong %231 0
+        %233 = OpSelect %ulong %true %232 %ulong_0
+        %234 = OpUConvert %uint %233
+        %236 = OpULessThan %bool %234 %uint_33554432
+               OpBranchConditional %236 %_preheader %230
+ %_preheader = OpLabel
+               OpBranch %228
+        %228 = OpLabel
+        %238 = OpPhi %uint %237 %228 %234 %_preheader
+        %240 = OpIMul %uint %238 %uint_2654435761
+        %241 = OpIAdd %uint %240 %225
+        %242 = OpUConvert %ulong %238
+        %243 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %224 %242
+        %244 = OpBitcast %_ptr_CrossWorkgroup_uint %243
+               OpStore %244 %241 Aligned 4
+        %237 = OpIAdd %uint %238 %uint_1048576
+        %248 = OpULessThan %bool %238 %uint_32505856
+               OpBranchConditional %248 %228 %_loopexit
+  %_loopexit = OpLabel
+               OpBranch %230
+        %230 = OpLabel
+               OpReturn
+               OpFunctionEnd
+%__clang_ocl_kern_imp_init_stream = OpFunction %void Inline %12
+        %250 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %251 = OpFunctionParameter %uint
+        %252 = OpLabel
+        %257 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %258 = OpCompositeExtract %ulong %257 0
+        %259 = OpSelect %ulong %true %258 %ulong_0
+        %260 = OpUConvert %uint %259
+        %261 = OpULessThan %bool %260 %uint_33554432
+               OpBranchConditional %261 %_preheader_0 %256
+%_preheader_0 = OpLabel
+               OpBranch %254
+        %254 = OpLabel
+        %263 = OpPhi %uint %262 %254 %260 %_preheader_0
+        %264 = OpIMul %uint %263 %uint_2654435761
+        %265 = OpIAdd %uint %264 %251
+        %266 = OpUConvert %ulong %263
+        %267 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %250 %266
+        %268 = OpBitcast %_ptr_CrossWorkgroup_uint %267
+               OpStore %268 %265 Aligned 4
+        %262 = OpIAdd %uint %263 %uint_1048576
+        %270 = OpULessThan %bool %263 %uint_32505856
+               OpBranchConditional %270 %254 %_loopexit_0
+%_loopexit_0 = OpLabel
+               OpBranch %256
+        %256 = OpLabel
+               OpReturn
+               OpFunctionEnd
+        %271 = OpFunction %void None %12
+        %272 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %273 = OpFunctionParameter %uint
+        %274 = OpLabel
+        %279 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %280 = OpCompositeExtract %ulong %279 0
+        %281 = OpSelect %ulong %true %280 %ulong_0
+        %282 = OpUConvert %uint %281
+        %283 = OpULessThan %bool %282 %uint_33554432
+               OpBranchConditional %283 %_preheader_1 %278
+%_preheader_1 = OpLabel
+               OpBranch %276
+        %276 = OpLabel
+        %285 = OpPhi %uint %284 %276 %282 %_preheader_1
+        %286 = OpUConvert %ulong %285
+        %287 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %272 %286
+        %288 = OpBitcast %_ptr_CrossWorkgroup_uint %287
+        %289 = OpLoad %uint %288 Aligned 4
+        %290 = OpIAdd %uint %289 %273
+        %292 = OpBitcast %_ptr_CrossWorkgroup_uchar %287
+        %294 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup_uchar %292 %ulong_134217728
+        %295 = OpBitcast %_ptr_CrossWorkgroup_uint %294
+               OpStore %295 %290 Aligned 4
+        %284 = OpIAdd %uint %285 %uint_1048576
+        %297 = OpULessThan %bool %285 %uint_32505856
+               OpBranchConditional %297 %276 %_loopexit_1
+%_loopexit_1 = OpLabel
+               OpBranch %278
+        %278 = OpLabel
+               OpReturn
+               OpFunctionEnd
+%__clang_ocl_kern_imp_bench_stream = OpFunction %void Inline %12
+        %299 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %300 = OpFunctionParameter %uint
+        %301 = OpLabel
+        %306 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %307 = OpCompositeExtract %ulong %306 0
+        %308 = OpSelect %ulong %true %307 %ulong_0
+        %309 = OpUConvert %uint %308
+        %310 = OpULessThan %bool %309 %uint_33554432
+               OpBranchConditional %310 %_preheader_2 %305
+%_preheader_2 = OpLabel
+               OpBranch %303
+        %303 = OpLabel
+        %312 = OpPhi %uint %311 %303 %309 %_preheader_2
+        %313 = OpUConvert %ulong %312
+        %314 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %299 %313
+        %315 = OpBitcast %_ptr_CrossWorkgroup_uint %314
+        %316 = OpLoad %uint %315 Aligned 4
+        %317 = OpIAdd %uint %316 %300
+        %318 = OpBitcast %_ptr_CrossWorkgroup_uchar %314
+        %319 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup_uchar %318 %ulong_134217728
+        %320 = OpBitcast %_ptr_CrossWorkgroup_uint %319
+               OpStore %320 %317 Aligned 4
+        %311 = OpIAdd %uint %312 %uint_1048576
+        %322 = OpULessThan %bool %312 %uint_32505856
+               OpBranchConditional %322 %303 %_loopexit_2
+%_loopexit_2 = OpLabel
+               OpBranch %305
+        %305 = OpLabel
+               OpReturn
+               OpFunctionEnd
+        %323 = OpFunction %void None %12
+        %324 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %325 = OpFunctionParameter %uint
+        %326 = OpLabel
+        %333 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %334 = OpCompositeExtract %ulong %333 0
+        %335 = OpSelect %ulong %true %334 %ulong_0
+        %336 = OpUConvert %uint %335
+        %338 = OpULessThan %bool %336 %uint_16777216
+               OpBranchConditional %338 %_preheader_3 %330
+%_preheader_3 = OpLabel
+               OpBranch %328
+        %328 = OpLabel
+        %340 = OpPhi %uint %339 %328 %336 %_preheader_3
+        %342 = OpIAdd %uint %340 %uint_65521
+        %344 = OpBitwiseAnd %uint %342 %uint_16777215
+        %345 = OpUConvert %ulong %340
+        %346 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %324 %345
+        %347 = OpBitcast %_ptr_CrossWorkgroup_uint %346
+               OpStore %347 %344 Aligned 4
+        %339 = OpIAdd %uint %340 %uint_1048576
+        %350 = OpULessThan %bool %340 %uint_15728640
+               OpBranchConditional %350 %328 %_loopexit_3
+%_loopexit_3 = OpLabel
+               OpBranch %330
+        %330 = OpLabel
+        %351 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %352 = OpCompositeExtract %ulong %351 0
+        %353 = OpSelect %ulong %true %352 %ulong_0
+        %354 = OpUConvert %uint %353
+        %355 = OpIEqual %bool %354 %uint_0
+               OpBranchConditional %355 %331 %332
+        %331 = OpLabel
+        %356 = OpBitcast %_ptr_CrossWorkgroup_uchar %324
+        %358 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup_uchar %356 %ulong_67108864
+        %359 = OpBitcast %_ptr_CrossWorkgroup_uint %358
+               OpStore %359 %325 Aligned 4
+               OpBranch %332
+        %332 = OpLabel
+               OpReturn
+               OpFunctionEnd
+%__clang_ocl_kern_imp_init_chase = OpFunction %void Inline %12
+        %361 = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4
+        %362 = OpFunctionParameter %uint
+        %363 = OpLabel
+        %370 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %371 = OpCompositeExtract %ulong %370 0
+        %372 = OpSelect %ulong %true %371 %ulong_0
+        %373 = OpUConvert %uint %372
+        %374 = OpULessThan %bool %373 %uint_16777216
+               OpBranchConditional %374 %_preheader_4 %367
+%_preheader_4 = OpLabel
+               OpBranch %365
+        %365 = OpLabel
+        %376 = OpPhi %uint %375 %365 %373 %_preheader_4
+        %377 = OpIAdd %uint %376 %uint_65521
+        %378 = OpBitwiseAnd %uint %377 %uint_16777215
+        %379 = OpUConvert %ulong %376
+        %380 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %361 %379
+        %381 = OpBitcast %_ptr_CrossWorkgroup_uint %380
+               OpStore %381 %378 Aligned 4
+        %375 = OpIAdd %uint %376 %uint_1048576
+        %383 = OpULessThan %bool %376 %uint_15728640
+               OpBranchConditional %383 %365 %_loopexit_4
+%_loopexit_4 = OpLabel
+               OpBranch %367
+        %367 = OpLabel
+        %384 = OpLoad %v3ulong %__spirv_BuiltInGlobalInvocationId Aligned 32
+        %385 = OpCompositeExtract %ulong %384 0
+        %386 = OpSelect %ulong %true %385 %ulong_0
+        %387 = OpUConvert %uint %386
+        %388 = OpIEqual %bool %387 %uint_0
+               OpBranchConditional %388 %368 %369
+        %368 = OpLabel
+        %389 = OpBitcast %_ptr_CrossWorkgroup_uchar %361
+        %390 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup_uchar %389 %ulong_67108864
+        %391 = OpBitcast %_ptr_CrossWorkgroup_uint %390
+               OpStore %391 %362 Aligned 4
+               OpBranch %369
+        %369 = OpLabel
+               OpReturn
+               OpFunctionEnd
+        %393 = OpFunction %void None %392
+        %394 = OpFunctionParameter %_ptr_CrossWorkgroup_uchar
+        %395 = OpFunctionParameter %uint
+        %396 = OpLabel
+        %399 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup_uchar %394 %ulong_67108864
+        %400 = OpBitcast %_ptr_CrossWorkgroup_uint %399
+        %401 = OpLoad %uint %400 Volatile|Aligned 4
+        %402 = OpIAdd %uint %401 %395
+        %403 = OpBitwiseAnd %uint %402 %uint_16777215
+               OpBranch %397
+        %397 = OpLabel
+        %405 = OpPhi %uint %uint_0 %396 %404 %397
+        %407 = OpPhi %uint %403 %396 %406 %397
+        %408 = OpUConvert %ulong %407
+        %409 = OpBitcast %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %394
+        %410 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %409 %408
+        %411 = OpBitcast %_ptr_CrossWorkgroup_uint %410
+        %406 = OpLoad %uint %411 Volatile|Aligned 4
+        %404 = OpIAdd %uint %405 %uint_1
+        %415 = OpULessThan %bool %405 %uint_262143
+               OpLoopMerge %398 %397 DontUnroll
+               OpBranchConditional %415 %397 %398
+        %398 = OpLabel
+        %416 = OpBitcast %_ptr_CrossWorkgroup_uint %399
+               OpStore %416 %406 Volatile|Aligned 4
+               OpReturn
+               OpFunctionEnd
+%__clang_ocl_kern_imp_bench_chase = OpFunction %void Inline %392
+        %418 = OpFunctionParameter %_ptr_CrossWorkgroup_uchar
+        %419 = OpFunctionParameter %uint
+        %420 = OpLabel
+        %423 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup_uchar %418 %ulong_67108864
+        %424 = OpBitcast %_ptr_CrossWorkgroup_uint %423
+        %425 = OpLoad %uint %424 Volatile|Aligned 4
+        %426 = OpIAdd %uint %425 %419
+        %427 = OpBitwiseAnd %uint %426 %uint_16777215
+               OpBranch %421
+        %421 = OpLabel
+        %431 = OpPhi %uint %uint_0 %420 %430 %421
+        %432 = OpPhi %uint %427 %420 %429 %421
+        %433 = OpUConvert %ulong %432
+        %434 = OpBitcast %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %418
+        %435 = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %434 %433
+        %436 = OpBitcast %_ptr_CrossWorkgroup_uint %435
+        %429 = OpLoad %uint %436 Volatile|Aligned 4
+        %430 = OpIAdd %uint %431 %uint_1
+        %439 = OpULessThan %bool %431 %uint_262143
+               OpLoopMerge %422 %421 DontUnroll
+               OpBranchConditional %439 %421 %422
+        %422 = OpLabel
+        %428 = OpBitcast %_ptr_CrossWorkgroup_uint %423
+               OpStore %428 %429 Volatile|Aligned 4
+               OpReturn
+               OpFunctionEnd

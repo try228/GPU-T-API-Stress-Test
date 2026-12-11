@@ -72,4 +72,14 @@
     </ItemGroup>
   </Target>
 
+  <Target Name="CompileDx11GraphicsShaders" BeforeTargets="AssignTargetPaths;PrepareResources">
+    <PropertyGroup><DxbcOutputDir>$(IntermediateOutputPath)dxbc\</DxbcOutputDir></PropertyGroup>
+    <MakeDir Directories="$(DxbcOutputDir)" />
+    <Exec Command="slangc &quot;%(SlangDx11GraphicsShader.Identity)&quot; -target dxbc -entry main -stage %(SlangDx11GraphicsShader.Stage) -profile sm_5_0 -o &quot;$(DxbcOutputDir)%(SlangDx11GraphicsShader.Filename).dxbc&quot;" Condition="'@(SlangDx11GraphicsShader)' != ''" />
+    <ItemGroup>
+      <_DxbcCompiledFiles Include="$(DxbcOutputDir)*.dxbc" />
+      <EmbeddedResource Include="@(_DxbcCompiledFiles)" LogicalName="Shaders.DX11.%(_DxbcCompiledFiles.Filename).hlsl" />
+    </ItemGroup>
+  </Target>
+
 </Project>

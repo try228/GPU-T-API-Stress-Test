@@ -26,9 +26,21 @@ public static class WindowsPayloadRunner
 
         if (runtime.Type == RuntimeType.Proton)
         {
+            string userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string compatData = Path.Combine(Path.GetTempPath(), "gput_proton_prefix");
+            Directory.CreateDirectory(compatData);
+
+            psi.Environment["STEAM_COMPAT_DATA_PATH"] = compatData;
+            psi.Environment["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = Path.Combine(userHome, ".local/share/Steam");
             psi.ArgumentList.Add("run");
         }
         psi.ArgumentList.Add(payloadExePath);
+
+        if (Path.GetFileName(payloadExePath).Equals("d3d7_stress.exe", StringComparison.OrdinalIgnoreCase) &&
+            D7vkProton.GetEnableFlag(runtime) is string d7vkFlag)
+        {
+            D7vkProton.Configure(psi, d7vkFlag);
+        }
 
         // Inject D3D Overlay / HUD options
         psi.Environment["DXVK_HUD"] = "fps,frametimes,gpuload";

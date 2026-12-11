@@ -91,6 +91,14 @@ public static unsafe partial class DX11Runner
 
     public static void Run(int durationSec)
     {
+        foreach (var library in new[] { "d3d11.dll", "dxgi.dll" })
+        {
+            try { NativeLibrary.Load(library); }
+            catch (DllNotFoundException ex)
+            {
+                throw new InvalidOperationException($"DX11 runtime library {library} is unavailable. Select DXVK or install Wine's D3D runtime.", ex);
+            }
+        }
         nint hwnd = Win32Window.Create("GPU-T Direct3D 11 Stress Test", PixelUiEngine.BaseWidth, PixelUiEngine.BaseHeight);
 
         DXGI_SWAP_CHAIN_DESC scDesc = new()
@@ -107,8 +115,12 @@ public static unsafe partial class DX11Runner
         nint swapChain = nint.Zero, device = nint.Zero, context = nint.Zero;
         int res = D3D11CreateDeviceAndSwapChain(
             nint.Zero, D3D_DRIVER_TYPE_HARDWARE, nint.Zero,
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0, 7,
-            &scDesc, &swapChain, &device, null, &context);
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0, 7, &scDesc, &swapChain, &device, null, &context);
+        if (res < 0)
+        {
+            res = D3D11CreateDeviceAndSwapChain(nint.Zero, D3D_DRIVER_TYPE_HARDWARE, nint.Zero,
+                0, null, 0, 7, &scDesc, &swapChain, &device, null, &context);
+        }
 
         if (res != 0 || swapChain == nint.Zero)
             throw new InvalidOperationException($"D3D11CreateDeviceAndSwapChain failed with HRESULT: 0x{res:X8}");
@@ -119,6 +131,13 @@ public static unsafe partial class DX11Runner
         nint dxgiDevice = nint.Zero;
 
         nint* devVtbl = *(nint**)device;
+        List<IDx11Workload> workloads = [];
+        foreach (string id in new[] { "alu_fp32", "alu_fp64", "alu_int32", "mem_bw", "mem_lat" })
+            if (DX11ComputeWorkload.TryCreate(device, id) is { } compute) workloads.Add(compute);
+        foreach (string id in new[] { "rop_rgba8", "rop_rgba16f", "rop_rgba32f", "rop_blend", "rop_mrt2", "rop_mrt4", "rop_mrt8" })
+            if (DX11GraphicsWorkload.TryCreate(device, context, id) is { } graphics) workloads.Add(graphics);
+        if (workloads.Count == 0)
+            throw new InvalidOperationException("No DX11 workloads could be initialized.");
         delegate* unmanaged[Stdcall]<nint, in Guid, nint*, int> queryInterface =
             (delegate* unmanaged[Stdcall]<nint, in Guid, nint*, int>)devVtbl[0];
 
@@ -151,7 +170,9 @@ public static unsafe partial class DX11Runner
 
         Guid d3d11Texture2DGuid = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
         nint backBuffer = nint.Zero;
-        getBuffer(swapChain, 0, in d3d11Texture2DGuid, &backBuffer);
+        int backBufferRes = getBuffer(swapChain, 0, in d3d11Texture2DGuid, &backBuffer);
+        if (backBufferRes < 0 || backBuffer == nint.Zero)
+            throw new InvalidOperationException($"IDXGISwapChain::GetBuffer failed with HRESULT: 0x{backBufferRes:X8}");
 
         delegate* unmanaged[Stdcall]<nint, D3D11_TEXTURE2D_DESC*, void*, nint*, int> createTexture2D =
             (delegate* unmanaged[Stdcall]<nint, D3D11_TEXTURE2D_DESC*, void*, nint*, int>)devVtbl[5];
@@ -170,7 +191,9 @@ public static unsafe partial class DX11Runner
         };
 
         nint stagingTexture = nint.Zero;
-        createTexture2D(device, &stagingDesc, null, &stagingTexture);
+        int textureResult = createTexture2D(device, &stagingDesc, null, &stagingTexture);
+        if (textureResult < 0 || stagingTexture == 0)
+            throw new InvalidOperationException($"Create D3D11 UI texture failed with HRESULT 0x{textureResult:X8}");
 
         nint* ctxVtbl = *(nint**)context;
         delegate* unmanaged[Stdcall]<nint, nint, uint, int, uint, D3D11_MAPPED_SUBRESOURCE*, int> map =
@@ -256,7 +279,9 @@ public static unsafe partial class DX11Runner
                     Win32Window.MouseX, Win32Window.MouseY, animTime);
 
                 D3D11_MAPPED_SUBRESOURCE mapped;
-                if (map(context, stagingTexture, 0, D3D11_MAP_WRITE, 0, &mapped) == 0)
+                int mapRes = map(context, stagingTexture, 0, D3D11_MAP_WRITE, 0, &mapped);
+                if (mapRes < 0)
+                    throw new InvalidOperationException($"ID3D11DeviceContext::Map (stagingTexture) failed with HRESULT: 0x{mapRes:X8}");
                 {
                     for (int row = 0; row < PixelUiEngine.BaseHeight; row++)
                     {
@@ -274,7 +299,15 @@ public static unsafe partial class DX11Runner
                 }
             }
 
-            present(swapChain, 0, 0);
+            if (isBenchmarking && workloads.Count != 0)
+            {
+                int draws = 0;
+                foreach (IDx11Workload item in workloads) { item.Run(context, 128); draws += 128; }
+                totalFrames += (ulong)draws;
+            }
+            int presentRes = present(swapChain, 0, 0);
+            if (presentRes < 0)
+                throw new InvalidOperationException($"IDXGISwapChain::Present failed with HRESULT: 0x{presentRes:X8}");
             totalFrames++;
 
             if (fpsTimer.ElapsedMilliseconds >= 250)
@@ -286,5 +319,6 @@ public static unsafe partial class DX11Runner
 
             if (!isBenchmarking) Thread.Sleep(16);
         }
+        foreach (IDx11Workload item in workloads) item.Dispose();
     }
 }

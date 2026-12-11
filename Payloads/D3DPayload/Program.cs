@@ -18,6 +18,7 @@ public static unsafe partial class Program
 
         string targetApi = "dx11";
         int duration = 0;
+        string? workload = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -34,6 +35,10 @@ public static unsafe partial class Program
                 duration = d;
                 i++;
             }
+            else if ((arg is "--workload" or "-w") && i + 1 < args.Length)
+            {
+                workload = args[++i];
+            }
         }
 
         try
@@ -47,7 +52,7 @@ public static unsafe partial class Program
                     DX11Runner.Run(duration);
                     break;
                 case "dx12":
-                    DX12Runner.Run(duration);
+                    DX12Runner.Run(duration, workload);
                     break;
                 default:
                     DX11Runner.Run(duration);

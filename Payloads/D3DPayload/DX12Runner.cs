@@ -523,7 +523,7 @@ public static unsafe partial class DX12Runner
                     customText, isCustomFocused, elapsed, currentDps, 0,
                     ThemePalette.Vkd3d,
                     Win32Window.MouseX, Win32Window.MouseY, animTime,
-                    isSettingsOpen, testRegistry, dispatchOnly: true, countDraws: rasterWorkloads.Count != 0);
+                    isSettingsOpen, testRegistry);
 
                 for (int row = 0; row < PixelUiEngine.BaseHeight; row++)
                 {

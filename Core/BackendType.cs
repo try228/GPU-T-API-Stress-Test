@@ -21,6 +21,9 @@ public enum TargetBackend
     Rocm,
     Oapi,
 
+    // Direct3D 7
+    D7vk,
+
     // Direct3D 9
     Dxvk9,
     Wd3d9,

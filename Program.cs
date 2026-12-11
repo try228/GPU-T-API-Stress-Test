@@ -209,26 +209,26 @@ public static class Program
                     RunOpenGl(lifecycle.Token, backend, duration, workload, selectedGpuIndex, gpuArg == null ? null : targetGpu);
                     break;
                 case TargetBackend.Vk:
-                    VulkanStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, mockGpu, enableDebug, workload);
+                    VulkanStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, mockGpu, enableDebug);
                     break;
                 case TargetBackend.Cl:
                 case TargetBackend.MesaCl:
-                    OpenClStressBenchmark.Run(lifecycle.Token, duration, isRusticl: backend == TargetBackend.MesaCl, gpuArg, selectedGpuIndex, memoryCopy, workload, gpuArg == null ? null : targetGpu);
+                    OpenClStressBenchmark.Run(lifecycle.Token, duration, isRusticl: backend == TargetBackend.MesaCl, gpuArg, selectedGpuIndex);
                     break;
                 case TargetBackend.Cuda:
-                    CudaStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, targetGpu: gpuArg == null ? null : targetGpu, memoryCopy: memoryCopy, computeWorkload: workload);
+                    CudaStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, targetGpu: gpuArg == null ? null : targetGpu);
                     break;
                 case TargetBackend.Rocm:
-                    RocmStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, targetGpu: gpuArg == null ? null : targetGpu, memoryCopy: memoryCopy, computeWorkload: workload);
+                    RocmStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, targetGpu: gpuArg == null ? null : targetGpu);
                     break;
                 case TargetBackend.Oapi:
-                    OneApiStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, targetGpu: gpuArg == null ? null : targetGpu, memoryCopy: memoryCopy, computeWorkload: workload);
+                    OneApiStressBenchmark.Run(lifecycle.Token, duration, selectedGpuIndex, targetGpu: gpuArg == null ? null : targetGpu);
                     break;
 
                 case TargetBackend.D7vk:
-                    var d7Runtime = BackendRouter.ResolveRuntime(backend, RuntimeScanner.DiscoverAll(onlyD7vk: true));
+                    var d7Runtime = BackendRouter.ResolveRuntime(backend, RuntimeScanner.DiscoverAll());
                     if (d7Runtime == null) return 1;
-                    DirectXRunner.LaunchPayload(d7Runtime, "dx7", D3DTranslationLayer.D7vk, targetGpu, duration, lifecycle.Token);
+                    DirectXRunner.LaunchPayload(d7Runtime, "dx7", D3DTranslationLayer.Dxvk, targetGpu, duration, lifecycle.Token);
                     break;
 
                 // Direct3D 9
@@ -241,18 +241,18 @@ public static class Program
 
                 // Direct3D 11
                 case TargetBackend.Dxvk11:
-                    Dx11StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.Dxvk, targetGpu, useNativeD3D, workload);
+                    Dx11StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.Dxvk, targetGpu, useNativeD3D);
                     break;
                 case TargetBackend.Wd3d11:
-                    Dx11StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.WineD3D, targetGpu, useNativeD3D, workload);
+                    Dx11StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.WineD3D, targetGpu, useNativeD3D);
                     break;
 
                 // Direct3D 12
                 case TargetBackend.Vkd3d:
-                    Dx12StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.Vkd3d, targetGpu, useNativeD3D, workload);
+                    Dx12StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.Vkd3d, targetGpu, useNativeD3D);
                     break;
                 case TargetBackend.Vkd3dP:
-                    Dx12StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.Vkd3dProton, targetGpu, useNativeD3D, workload);
+                    Dx12StressBenchmark.Run(lifecycle.Token, duration, D3DTranslationLayer.Vkd3dProton, targetGpu, useNativeD3D);
                     break;
             }
 
@@ -283,7 +283,7 @@ public static class Program
         if (target == null)
         {
             OpenGlStressBenchmark.Run(ct, duration, backend is TargetBackend.Gles or TargetBackend.ZinkEs,
-                backend is TargetBackend.Zink or TargetBackend.ZinkEs, selectedIndex, workload);
+                backend is TargetBackend.Zink or TargetBackend.ZinkEs, selectedIndex);
             return;
         }
 
@@ -334,8 +334,7 @@ public static class Program
         {
             using var lifecycle = new LifecycleManager(0);
             OpenGlStressBenchmark.Run(lifecycle.Token, duration, backend is TargetBackend.Gles or TargetBackend.ZinkEs,
-                backend is TargetBackend.Zink or TargetBackend.ZinkEs, workload: args[3].Length == 0 ? null : args[3],
-                expectedVendor: args[4]);
+                backend is TargetBackend.Zink or TargetBackend.ZinkEs);
             return 0;
         }
         catch (Exception ex)

@@ -478,6 +478,13 @@ extern ""C"" __global__ void rocm_stress_kernel(float4* data, float time) {
             CreateNoWindow = true
         };
 
+        string rocRoot = Path.Combine(AppContext.BaseDirectory, "payloads", "rocm");
+        if (Directory.Exists(rocRoot))
+        {
+            string existing = Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") ?? "";
+            psi.Environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existing) ? rocRoot : rocRoot + Path.PathSeparator + existing;
+        }
+
         s_workerProcess = Process.Start(psi);
         Console.WriteLine($"[UI] >> BENCHMARK STARTED (ROCm Worker Spawned on Ordinal {s_activeGpuOrdinal}) <<");
     }

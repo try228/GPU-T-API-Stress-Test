@@ -8,6 +8,49 @@ on:
   workflow_dispatch:
 
 jobs:
+  build-linux-release:
+    name: Build complete Linux release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake gcc-mingw-w64-i686 patchelf wget gnupg2
+      - name: Install ROCm HIP SDK & HIP RT
+        run: |
+          CODENAME=$(lsb_release -cs)
+          wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/rocm.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/latest ${CODENAME} main" | sudo tee /etc/apt/sources.list.d/rocm.list
+          sudo apt-get update
+          sudo apt-get install -y rocm-hip-sdk hiprt || true
+      - name: Install shader tools
+        run: bash scripts/install_shader_tools.sh
+      - name: Build sidecar
+        run: dotnet publish -c Release -r linux-x64 -o ./publish
+      - name: Build Direct3D payloads
+        shell: bash
+        run: |
+          dotnet publish Payloads/D3DPayload/D3DPayload.csproj -c Release -r win-x64 -p:PublishAot=true -o ./publish/payloads
+          i686-w64-mingw32-gcc -O2 Payloads/DX7Payload/dx7_stress.c -o ./publish/payloads/d3d7_stress.exe -lddraw -ldxguid -luser32
+      - name: Build HIP RT worker (if ROCm SDK is present)
+        run: |
+          if [ -d /opt/rocm/lib/cmake/hip ] && [ -f /opt/rocm/include/hiprt/hiprt.h ]; then
+            cmake -S Payloads/GpuWorkers -B build-hiprt -DGPUT_HIPRT=ON -DCMAKE_PREFIX_PATH=/opt/rocm -DCMAKE_INSTALL_PREFIX=./publish
+            cmake --build build-hiprt --target gput-hiprt -j
+            cmake --install build-hiprt --component Unspecified
+          fi
+      - name: Bundle available ROCm runtime
+        run: |
+          if [ -d /opt/rocm/lib ] && command -v patchelf >/dev/null; then
+            bash scripts/bundle_rocm_runtime.sh ./publish
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GPU-T.StressTest-linux-x64
+          path: ./publish/
+
   build-d3d-payload:
     name: Build Windows D3D Payload (Native AOT)
     runs-on: windows-latest

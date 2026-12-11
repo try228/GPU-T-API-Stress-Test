@@ -7,8 +7,43 @@ namespace GPU_T.StressTest.Native.ROCm;
 /// </summary>
 public static unsafe partial class RocmNative
 {
-    private const string HipLib = "libamdhip64.so";
-    private const string RtcLib = "libhiprtc.so";
+    private const string HipLib = "gput-hip";
+    private const string RtcLib = "gput-hiprtc";
+
+    static RocmNative()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(RocmNative).Assembly, ResolveLibrary);
+    }
+
+    private static nint ResolveLibrary(string name, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        string? libFile = name switch
+        {
+            HipLib => "libamdhip64.so",
+            RtcLib => "libhiprtc.so",
+            _ => null
+        };
+        if (libFile is null) return 0;
+
+        if (NativeLibrary.TryLoad(libFile, assembly, searchPath, out nint systemHandle))
+            return systemHandle;
+
+        string[] candidatePaths =
+        [
+            Path.Combine("/opt/rocm/lib", libFile),
+            Path.Combine(AppContext.BaseDirectory, "payloads", "rocm", libFile),
+            Path.Combine(AppContext.BaseDirectory, "payloads", libFile),
+            Path.Combine(AppContext.BaseDirectory, libFile)
+        ];
+
+        foreach (string path in candidatePaths)
+        {
+            if (File.Exists(path) && NativeLibrary.TryLoad(path, out nint handle))
+                return handle;
+        }
+
+        return 0;
+    }
 
     /// <summary>HIP API success status code.</summary>
     public const int HIP_SUCCESS = 0;
