@@ -41,6 +41,7 @@ jobs:
       - name: Build Direct3D payloads
         shell: bash
         run: |
+          mkdir -p ./publish/payloads
           i686-w64-mingw32-gcc -O2 Payloads/DX7Payload/dx7_stress.c -o ./publish/payloads/d3d7_stress.exe -lddraw -ldxguid -luser32
       - name: Build HIP RT worker (if ROCm SDK is present)
         run: |

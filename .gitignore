@@ -3,6 +3,9 @@
 [Oo]bj/
 [Dd]ebug/
 [Rr]elease/
+tools/
+.tools/
+.wine/
 
 # Visual Studio
 .vs/
@@ -37,3 +40,4 @@ Desktop.ini
 /spv
 /vkd3d-proton.cache
 /vkd3d-proton.cache.write
+/cache
