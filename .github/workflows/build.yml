@@ -19,10 +19,10 @@ jobs:
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake gcc-mingw-w64-i686 patchelf wget gnupg2
       - name: Install ROCm HIP SDK & HIP RT
+        continue-on-error: true
         run: |
-          CODENAME=$(lsb_release -cs)
           wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/rocm.gpg
-          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/latest ${CODENAME} main" | sudo tee /etc/apt/sources.list.d/rocm.list
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/latest noble main" | sudo tee /etc/apt/sources.list.d/rocm.list
           sudo apt-get update
           sudo apt-get install -y rocm-hip-sdk hiprt || true
       - name: Install shader tools
@@ -92,3 +92,19 @@ jobs:
         with:
           name: d3d-payload
           path: ./publish-payload/d3d_stress.exe
+
+  build-dx7-payload:
+    name: Build DX7 Payload (x86)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install mingw-w64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+      - name: Build d3d7_stress.exe
+        run: |
+          mkdir -p ./dx7-out
+          i686-w64-mingw32-gcc -O2 Payloads/DX7Payload/dx7_stress.c -o ./dx7-out/d3d7_stress.exe -lddraw -ldxguid -luser32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dx7-payload
+          path: ./dx7-out/d3d7_stress.exe
