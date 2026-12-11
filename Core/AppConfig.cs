@@ -72,11 +72,13 @@ public static class AppConfig
 
             TargetBackend.Vkd3d or TargetBackend.Vkd3dP => EnableDx12Support,
 
-            TargetBackend.Gl or TargetBackend.Gles or
+            TargetBackend.Gl => true,
+
+            TargetBackend.Gles or
             TargetBackend.Zink or TargetBackend.ZinkEs => EnableOpenGlSupport,
 
             TargetBackend.Dxvk9 or TargetBackend.Wd3d9 or
-            TargetBackend.Dxvk11 or TargetBackend.Wd3d11 => EnableD3DLegacySupport,
+            TargetBackend.Dxvk11 or TargetBackend.Wd3d11 => true,
 
             TargetBackend.Cl or TargetBackend.MesaCl => EnableOpenClSupport,
             TargetBackend.Cuda => EnableCudaSupport,
