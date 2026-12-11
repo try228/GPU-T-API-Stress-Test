@@ -140,7 +140,17 @@ public static unsafe partial class DX12Runner
     [LibraryImport(D3D12Lib, EntryPoint = "D3D12SerializeRootSignature")]
     public static partial int D3D12SerializeRootSignature(D3D12_ROOT_SIGNATURE_DESC* pRootSignature, int Version, nint* ppBlob, nint* ppErrorBlob);
 
-    public static void Run(int durationSec)
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateEventW")]
+    public static partial nint CreateEventW(void* lpEventAttributes, [MarshalAs(UnmanagedType.Bool)] bool bManualReset, [MarshalAs(UnmanagedType.Bool)] bool bInitialState, void* lpName);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "WaitForSingleObject")]
+    public static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CloseHandle")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseHandle(nint hObject);
+
+    public static void Run(int durationSec, string? workload = null)
     {
         nint hwnd = Win32Window.Create("GPU-T Direct3D 12 Stress Test", PixelUiEngine.BaseWidth, PixelUiEngine.BaseHeight);
 
@@ -181,7 +191,7 @@ public static unsafe partial class DX12Runner
         bool hasRayQuery = false;
         D3D12_FEATURE_DATA_D3D12_OPTIONS5 opt5 = default;
         if (checkFeatureSupport(device, 27, &opt5, (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS5)) == 0)
-            hasRayQuery = opt5.RaytracingTier >= 11;
+            hasRayQuery = opt5.RaytracingTier >= 0xb; // D3D12_RAYTRACING_TIER_1_1
 
         var testRegistry = new D3DTestRegistry(hasFp64, has16Bit, hasRayQuery);
         testRegistry.ApplyPreset(StressPreset.DefaultFP32);
@@ -257,12 +267,37 @@ public static unsafe partial class DX12Runner
         nint* qVtbl = *(nint**)commandQueue;
         delegate* unmanaged[Stdcall]<nint, uint, nint*, void> executeCommandLists = (delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)qVtbl[10];
 
-        // 4. Root Signature
-        D3D12_ROOT_PARAMETER rootParam = new()
+        // Fence & Event for CPU-GPU synchronization
+        Guid id3d12FenceGuid = new("0a753dcf-c4d8-4b91-adf6-be5a60d95a76");
+        nint fence = nint.Zero;
+        ulong fenceValue = 1;
+        delegate* unmanaged[Stdcall]<nint, ulong, int, in Guid, nint*, int> createFence =
+            (delegate* unmanaged[Stdcall]<nint, ulong, int, in Guid, nint*, int>)devVtbl[36];
+        createFence(device, 0, 0, in id3d12FenceGuid, &fence);
+
+        nint fenceEvent = CreateEventW(null, false, false, null);
+
+        nint* fenceVtbl = fence != nint.Zero ? *(nint**)fence : null;
+        delegate* unmanaged[Stdcall]<nint, ulong> getCompletedValue =
+            fenceVtbl != null ? (delegate* unmanaged[Stdcall]<nint, ulong>)fenceVtbl[8] : null;
+        delegate* unmanaged[Stdcall]<nint, ulong, nint, int> setEventOnCompletion =
+            fenceVtbl != null ? (delegate* unmanaged[Stdcall]<nint, ulong, nint, int>)fenceVtbl[9] : null;
+
+        delegate* unmanaged[Stdcall]<nint, nint, ulong, int> queueSignal =
+            (delegate* unmanaged[Stdcall]<nint, nint, ulong, int>)qVtbl[14];
+
+        // 4. Root Signature with 3 UAV descriptors (u0, u1, u2)
+        D3D12_ROOT_PARAMETER* rootParams = stackalloc D3D12_ROOT_PARAMETER[3];
+        for (uint u = 0; u < 3; u++)
         {
-            ParameterType = 4, Descriptor = new D3D12_ROOT_DESCRIPTOR { ShaderRegister = 0, RegisterSpace = 0 }, ShaderVisibility = 0
-        };
-        D3D12_ROOT_SIGNATURE_DESC sigDesc = new() { NumParameters = 1, pParameters = &rootParam, Flags = 0 };
+            rootParams[u] = new D3D12_ROOT_PARAMETER
+            {
+                ParameterType = 4, // D3D12_ROOT_PARAMETER_TYPE_UAV
+                Descriptor = new D3D12_ROOT_DESCRIPTOR { ShaderRegister = u, RegisterSpace = 0 },
+                ShaderVisibility = 0
+            };
+        }
+        D3D12_ROOT_SIGNATURE_DESC sigDesc = new() { NumParameters = 3, pParameters = rootParams, Flags = 0 };
 
         nint sigBlob = nint.Zero, errBlob = nint.Zero;
         nint rootSignature = nint.Zero;
@@ -318,44 +353,87 @@ public static unsafe partial class DX12Runner
         closeList(cmdList);
 
         // 6. Compute Pipelines
-        Guid id3d12PsoGuid = new("76082fc0-de2a-4572-8b50-31a9f4e970bc");
+        Guid id3d12PsoGuid = new("765a30f3-f624-4c6f-a828-ace948622445");
         Dictionary<string, nint> pipelines = new();
+        Dictionary<string, RasterWorkload> rasterWorkloads = new();
+        Dictionary<string, TmuWorkload> tmuWorkloads = new();
+        Dictionary<string, RayTracingWorkload> rtWorkloads = new();
+        Dictionary<string, VideoWorkload> videoWorkloads = new();
 
-        if (rootSignature != nint.Zero)
+        nint computeRoot = rootSignature, computeDevice = device;
+        nint CreatePipeline(string id)
         {
-            foreach (var item in testRegistry.Items)
+            byte[]? code = TryLoadShader(id);
+            if (code == null || computeRoot == 0) return 0;
+            fixed (byte* bytes = code)
             {
-                byte[]? code = TryLoadShader(item.Id);
-                if (code == null) continue;
-
-                fixed (byte* pCode = code)
+                D3D12_COMPUTE_PIPELINE_STATE_DESC desc = new()
                 {
-                    D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc = new()
-                    {
-                        pRootSignature = rootSignature,
-                        CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = pCode, BytecodeLength = (nuint)code.Length }
-                    };
-                    nint pso = nint.Zero;
-                    if (createComputePSO(device, &psoDesc, in id3d12PsoGuid, &pso) == 0 && pso != nint.Zero)
-                    {
-                        pipelines[item.Id] = pso;
-                    }
-                }
+                    pRootSignature = computeRoot,
+                    CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = bytes, BytecodeLength = (nuint)code.Length }
+                };
+                nint pso = 0;
+                return createComputePSO(computeDevice, &desc, in id3d12PsoGuid, &pso) >= 0 ? pso : 0;
             }
         }
 
-        // 7. Event & Render Loop
-        bool isBenchmarking = false;
+        nint initializer = CreatePipeline("init_buffer");
+        foreach (var item in testRegistry.Items)
+        {
+            if ((workload == null || item.Id == workload) && RasterWorkload.Create(device, rootSignature, item.Id) is { } raster)
+            {
+                rasterWorkloads.Add(item.Id, raster);
+                item.IsSupported = true;
+                continue;
+            }
+            if ((workload == null || item.Id == workload) && TmuWorkload.Create(device, item.Id) is { } tmu)
+            {
+                tmuWorkloads.Add(item.Id, tmu);
+                item.IsSupported = true;
+                continue;
+            }
+            if ((workload == null || item.Id == workload) && RayTracingWorkload.Create(device, item.Id, opt5.RaytracingTier) is { } rt)
+            {
+                rtWorkloads.Add(item.Id, rt);
+                item.IsSupported = true;
+                continue;
+            }
+            if ((workload == null || item.Id == workload) && VideoWorkload.Create(device, item.Id) is { } vid)
+            {
+                videoWorkloads.Add(item.Id, vid);
+                item.IsSupported = true;
+                continue;
+            }
+
+            bool implemented = (item.Id.StartsWith("alu_", StringComparison.Ordinal) || item.Id is "mem_bw" or "mem_lat") &&
+                (workload == null || item.Id == workload);
+            nint pipeline = implemented && initializer != 0 && vramGpuVa != 0 && item.IsSupported
+                ? CreatePipeline(item.Id) : 0;
+            item.IsSupported = pipeline != 0;
+            item.IsChecked &= item.IsSupported;
+            if (pipeline != 0) pipelines.Add(item.Id, pipeline);
+        }
+        if (workload != null && !pipelines.ContainsKey(workload) && !rasterWorkloads.ContainsKey(workload) &&
+            !tmuWorkloads.ContainsKey(workload) && !rtWorkloads.ContainsKey(workload) && !videoWorkloads.ContainsKey(workload))
+            throw new NotSupportedException($"Direct3D 12 workload '{workload}' could not be initialized on this device.");
+        if (pipelines.Count == 0 && rasterWorkloads.Count == 0 && tmuWorkloads.Count == 0 && rtWorkloads.Count == 0 && videoWorkloads.Count == 0)
+            throw new InvalidOperationException("No supported Direct3D 12 workload could be initialized.");
+        if (fence == 0 || fenceEvent == 0)
+            throw new InvalidOperationException("Direct3D 12 could not initialize frame synchronization.");
+        if (!testRegistry.HasActiveTests())
+            testRegistry.Items.First(item => item.IsSupported).IsChecked = true;
+
+        // Initialize the first 64 MiB of the UAV before any stress shader reads it.
+        bool initializeBuffer = pipelines.Count != 0 || tmuWorkloads.Count != 0 || rtWorkloads.Count != 0;
+        bool isBenchmarking = true;
         int targetDuration = durationSec;
         string customText = durationSec > 0 ? durationSec.ToString() : "";
         bool isCustomFocused = false;
         bool isSettingsOpen = false;
 
-        var benchTimer = new Stopwatch();
+        var benchTimer = Stopwatch.StartNew();
         var fpsTimer = Stopwatch.StartNew();
-        ulong totalFrames = 0, lastFrames = 0;
-        ulong totalDispatches = 0, lastDispatches = 0;
-        double currentFps = 60.0;
+        ulong totalOperations = 0, lastOperations = 0;
         double currentDps = 0.0;
         float animTime = 0f;
         uint[] uiPixels = new uint[PixelUiEngine.BaseWidth * PixelUiEngine.BaseHeight];
@@ -374,8 +452,8 @@ public static unsafe partial class DX12Runner
             if (PixelUiEngine.BtnStartStop.Contains(mx, my))
             {
                 isCustomFocused = false;
-                isBenchmarking = !isBenchmarking;
-                if (isBenchmarking) { totalDispatches = 0; lastDispatches = 0; benchTimer.Restart(); }
+                isBenchmarking = !isBenchmarking && testRegistry.HasActiveTests();
+                if (isBenchmarking) { totalOperations = 0; lastOperations = 0; benchTimer.Restart(); }
                 else benchTimer.Stop();
             }
             else if (PixelUiEngine.Btn10s.Contains(mx, my)) { targetDuration = 10; customText = "10"; isCustomFocused = false; }
@@ -407,8 +485,8 @@ public static unsafe partial class DX12Runner
             else if (k == Win32Window.VK_SPACE)
             {
                 if (isSettingsOpen) { isSettingsOpen = false; return; }
-                isBenchmarking = !isBenchmarking;
-                if (isBenchmarking) { totalDispatches = 0; lastDispatches = 0; benchTimer.Restart(); }
+                isBenchmarking = !isBenchmarking && testRegistry.HasActiveTests();
+                if (isBenchmarking) { totalOperations = 0; lastOperations = 0; benchTimer.Restart(); }
                 else benchTimer.Stop();
             }
             else if (k == Win32Window.VK_ESCAPE)
@@ -422,31 +500,17 @@ public static unsafe partial class DX12Runner
         {
             if (isBenchmarking && targetDuration > 0 && benchTimer.Elapsed.TotalSeconds >= targetDuration)
             {
+                if (workload != null)
+                {
+                    Console.WriteLine($"[DX12] {workload}: {totalOperations} {(rasterWorkloads.ContainsKey(workload) ? "completed draws" : "completed dispatches")} in {benchTimer.Elapsed.TotalSeconds:F2}s.");
+                    break;
+                }
                 isBenchmarking = false;
                 benchTimer.Stop();
             }
 
             if (isBenchmarking) animTime += 0.02f;
             double elapsed = isBenchmarking ? benchTimer.Elapsed.TotalSeconds : 0.0;
-
-            double fp32Tflops = isBenchmarking && testRegistry.IsActive("alu_fp32") ? (currentDps * 17.18) / 1000.0 : 0.0;
-            double fp16Tflops = isBenchmarking && testRegistry.IsActive("alu_fp16") ? (currentDps * 34.36) / 1000.0 : 0.0;
-            double fp64Tflops = isBenchmarking && testRegistry.IsActive("alu_fp64") ? (currentDps * 0.54) / 1000.0 : 0.0;
-            double int32Tiops = isBenchmarking && testRegistry.IsActive("alu_int32") ? (currentDps * 2.15) / 1000.0 : 0.0;
-            double int16Tiops = isBenchmarking && testRegistry.IsActive("alu_int16") ? (currentDps * 4.30) / 1000.0 : 0.0;
-            double int64Tiops = isBenchmarking && testRegistry.IsActive("alu_int64") ? (currentDps * 0.54) / 1000.0 : 0.0;
-            double dp4aTops   = isBenchmarking && testRegistry.IsActive("alu_dp4a")  ? (currentDps * 8.60) / 1000.0 : 0.0;
-            double matFp16Tops = isBenchmarking && testRegistry.IsActive("mat_fp16") ? (currentDps * 17.18) / 1000.0 : 0.0;
-            double matBf16Tops = isBenchmarking && testRegistry.IsActive("mat_bf16") ? (currentDps * 17.18) / 1000.0 : 0.0;
-            double matInt8Tops = isBenchmarking && testRegistry.IsActive("mat_int8") ? (currentDps * 34.36) / 1000.0 : 0.0;
-            double rtMRaysSec = isBenchmarking && (testRegistry.IsActive("rt_query") || testRegistry.IsActive("rt_pipe")) ? currentDps * 2.5 : 0.0;
-            double ropFillrateGpix = isBenchmarking && testRegistry.IsActive("rop_rgba8") ? (currentFps * 1920.0 * 1080.0) / 1e9 : 0.0;
-            double dsRateGpix = isBenchmarking && testRegistry.IsActive("ds_test") ? (currentFps * 1920.0 * 1080.0) / 1e9 : 0.0;
-            double tmuGtexels = isBenchmarking && testRegistry.IsActive("tmu_bdt") ? currentDps * 0.25 : 0.0;
-            double memBwGbs = isBenchmarking && testRegistry.IsActive("mem_bw") ? (currentDps * 0.256) : 0.0;
-            double cacheL1L2Tbs = isBenchmarking && testRegistry.IsActive("mem_l1l2") ? (currentDps * 0.002) : 0.0;
-            double cacheL3Tbs = isBenchmarking && testRegistry.IsActive("mem_l3") ? (currentDps * 0.001) : 0.0;
-            double latencyNs = isBenchmarking && testRegistry.IsActive("mem_lat") ? 98.4 : 0.0;
 
             nint currentBackBuffer = backBuffers[currentBufferIndex];
 
@@ -456,15 +520,10 @@ public static unsafe partial class DX12Runner
                 PixelUiEngine.Render(
                     pUi, PixelUiEngine.BaseWidth, PixelUiEngine.BaseHeight,
                     "Direct3D 12 Stress Test", gpuName, isBenchmarking, targetDuration,
-                    customText, isCustomFocused, elapsed, currentDps, fp32Tflops + fp16Tflops,
+                    customText, isCustomFocused, elapsed, currentDps, 0,
                     ThemePalette.Vkd3d,
                     Win32Window.MouseX, Win32Window.MouseY, animTime,
-                    isSettingsOpen, testRegistry,
-                    fp32Tflops, fp64Tflops, fp16Tflops, 0.0,
-                    int32Tiops, int64Tiops, int16Tiops, dp4aTops,
-                    tmuGtexels, memBwGbs, cacheL1L2Tbs, cacheL3Tbs, latencyNs,
-                    matFp16Tops, matBf16Tops, matInt8Tops, rtMRaysSec,
-                    ropFillrateGpix, dsRateGpix, 0.0);
+                    isSettingsOpen, testRegistry, dispatchOnly: true, countDraws: rasterWorkloads.Count != 0);
 
                 for (int row = 0; row < PixelUiEngine.BaseHeight; row++)
                 {
@@ -474,46 +533,59 @@ public static unsafe partial class DX12Runner
                 }
             }
 
-            resetAlloc(cmdAlloc);
-            resetList(cmdList, cmdAlloc, nint.Zero);
+            D3DShaderCompiler.Check(resetAlloc(cmdAlloc), "Reset DX12 allocator");
+            D3DShaderCompiler.Check(resetList(cmdList, cmdAlloc, nint.Zero), "Reset DX12 command list");
 
-            if (isBenchmarking && rootSignature != nint.Zero && vramGpuVa != 0)
+            if (isBenchmarking && pipelines.Count != 0)
             {
                 setComputeRootSignature(cmdList, rootSignature);
                 setComputeRootUAV(cmdList, 0, vramGpuVa);
+                setComputeRootUAV(cmdList, 1, vramGpuVa + 64 * 1024 * 1024);
+                setComputeRootUAV(cmdList, 2, vramGpuVa + 128 * 1024 * 1024);
 
-                bool dispatchedAny = false;
+                D3D12_RESOURCE_BARRIER uavBarrier = new() { Type = 2, pUavResource = vramBuffer };
+                if (initializeBuffer)
+                {
+                    setPipelineState(cmdList, initializer);
+                    for (uint region = 0; region < 8; region++)
+                    {
+                        setComputeRootUAV(cmdList, 0, vramGpuVa + region * 8u * 1024 * 1024);
+                        dispatch(cmdList, 32768, 1, 1);
+                    }
+                    setComputeRootUAV(cmdList, 0, vramGpuVa);
+                    resourceBarrier(cmdList, 1, &uavBarrier);
+                    initializeBuffer = false;
+                }
+
                 foreach (var item in testRegistry.Items)
                 {
-                    if (item.IsChecked && pipelines.TryGetValue(item.Id, out nint pso))
+                    if (!item.IsChecked || !pipelines.TryGetValue(item.Id, out nint pso)) continue;
+                    setPipelineState(cmdList, pso);
+                    int passes = item.Id == "mem_lat" ? 4 : item.Id == "mem_bw" ? 16 : 36;
+                    // mem_bw reads and writes 64 * 8 * 16 bytes per group, per 64 MiB region.
+                    uint groups = item.Id == "mem_lat" ? 1u : item.Id == "mem_bw" ? 8192u : 65535u;
+                    for (int pass = 0; pass < passes; pass++)
                     {
-                        setPipelineState(cmdList, pso);
-                        int passes = item.Id.StartsWith("alu_") || item.Id.StartsWith("mat_") ? 36 : 16;
-                        for (int pass = 0; pass < passes; pass++)
-                        {
-                            dispatch(cmdList, 65535, 1, 1);
-                            totalDispatches++;
-                        }
-                        dispatchedAny = true;
+                        dispatch(cmdList, groups, 1, 1);
+                        resourceBarrier(cmdList, 1, &uavBarrier);
+                        totalOperations++;
                     }
                 }
+            }
 
-                if (!dispatchedAny)
+            if (isBenchmarking)
+            {
+                foreach (var item in testRegistry.Items)
                 {
-                    for (int pass = 0; pass < 36; pass++)
-                    {
-                        dispatch(cmdList, 65535, 1, 1);
-                        totalDispatches++;
-                    }
-                }
-
-                if (vramBuffer != nint.Zero)
-                {
-                    D3D12_RESOURCE_BARRIER uavBarrier = new()
-                    {
-                        Type = 2, Flags = 0, pUavResource = vramBuffer
-                    };
-                    resourceBarrier(cmdList, 1, &uavBarrier);
+                    if (!item.IsChecked) continue;
+                    if (rasterWorkloads.TryGetValue(item.Id, out var raster))
+                        totalOperations += (uint)raster.Record(cmdList, rootSignature);
+                    else if (tmuWorkloads.TryGetValue(item.Id, out var tmu))
+                        totalOperations += (uint)tmu.Record(cmdList, vramGpuVa);
+                    else if (rtWorkloads.TryGetValue(item.Id, out var rt))
+                        totalOperations += (uint)rt.Record(cmdList, vramGpuVa);
+                    else if (videoWorkloads.TryGetValue(item.Id, out var vid))
+                        totalOperations += (uint)vid.RecordAndSubmit();
                 }
             }
 
@@ -552,27 +624,53 @@ public static unsafe partial class DX12Runner
             };
             resourceBarrier(cmdList, 1, &b2);
 
-            closeList(cmdList);
+            D3DShaderCompiler.Check(closeList(cmdList), "Close DX12 command list");
 
             nint pExecList = cmdList;
             executeCommandLists(commandQueue, 1, &pExecList);
             present(swapChain, 0, 0);
 
+            if (fence != nint.Zero && fenceVtbl != null)
+            {
+                ulong currentFenceValue = fenceValue++;
+                D3DShaderCompiler.Check(queueSignal(commandQueue, fence, currentFenceValue), "Signal DX12 frame fence");
+
+                if (getCompletedValue(fence) < currentFenceValue)
+                {
+                    D3DShaderCompiler.Check(setEventOnCompletion(fence, currentFenceValue, fenceEvent), "Set DX12 frame event");
+                    if (WaitForSingleObject(fenceEvent, 10000) != 0)
+                        throw new TimeoutException("Direct3D 12 did not complete the current GPU batch.");
+                }
+            }
+
             currentBufferIndex = 1 - currentBufferIndex;
-            totalFrames++;
 
             if (fpsTimer.ElapsedMilliseconds >= 250)
             {
                 double dt = fpsTimer.Elapsed.TotalSeconds;
-                currentFps = (totalFrames - lastFrames) / dt;
-                currentDps = isBenchmarking ? (totalDispatches - lastDispatches) / dt : 0;
-                lastFrames = totalFrames;
-                lastDispatches = totalDispatches;
+                currentDps = isBenchmarking ? (totalOperations - lastOperations) / dt : 0;
+                lastOperations = totalOperations;
                 fpsTimer.Restart();
             }
 
             if (!isBenchmarking) Thread.Sleep(16);
         }
+
+        if (fence != nint.Zero && fenceVtbl != null && fenceEvent != nint.Zero)
+        {
+            ulong exitFenceValue = fenceValue++;
+            queueSignal(commandQueue, fence, exitFenceValue);
+            if (getCompletedValue(fence) < exitFenceValue)
+            {
+                setEventOnCompletion(fence, exitFenceValue, fenceEvent);
+                WaitForSingleObject(fenceEvent, 3000);
+            }
+            CloseHandle(fenceEvent);
+        }
+        foreach (var raster in rasterWorkloads.Values) raster.Dispose();
+        foreach (var tmu in tmuWorkloads.Values) tmu.Dispose();
+        foreach (var rt in rtWorkloads.Values) rt.Dispose();
+        foreach (var vid in videoWorkloads.Values) vid.Dispose();
     }
 
     private static byte[]? TryLoadShader(string name)
