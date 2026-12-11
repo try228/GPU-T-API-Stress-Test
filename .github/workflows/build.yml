@@ -83,6 +83,19 @@ jobs:
         run: |
           slangc -v
 
+      - name: Add Windows SDK DXC (dxcompiler.dll / dxil.dll) to PATH
+        shell: pwsh
+        run: |
+          $dxcDir = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxcompiler.dll" -ErrorAction SilentlyContinue |
+                    Sort-Object FullName -Descending |
+                    Select-Object -First 1 -ExpandProperty DirectoryName
+          if ($dxcDir) {
+              Write-Host "[CI] Adding DXC directory to PATH: $dxcDir"
+              $dxcDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } else {
+              Write-Warning "[CI] dxcompiler.dll not found in Windows Kits"
+          }
+
       - name: Publish D3D Payload as Native AOT
         run: |
           dotnet publish Payloads/D3DPayload/D3DPayload.csproj -c Release -r win-x64 -p:PublishAot=true -o ./publish-payload
