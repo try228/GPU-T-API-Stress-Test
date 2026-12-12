@@ -101,6 +101,7 @@ public static unsafe partial class DX12Runner
             catch (Exception ex)
             {
                 rt.Dispose();
+                initializationError = ex.Message;
                 Console.Error.WriteLine($"[DX12] {id} unavailable: {ex.Message}");
                 return null;
             }
@@ -119,7 +120,7 @@ public static unsafe partial class DX12Runner
             var createRootSig = (delegate* unmanaged[Stdcall]<nint, uint, void*, nuint, in Guid, nint*, int>)dev[16];
             var createResource = (delegate* unmanaged[Stdcall]<nint, D3D12_HEAP_PROPERTIES*, int, D3D12_RESOURCE_DESC*, int, void*, in Guid, nint*, int>)dev[27];
 
-            Guid dev5Guid = new("8b4f173b-2fea-4b80-8f58-4307191af95d");
+            Guid dev5Guid = new("8b4f173b-2fea-4b80-8f58-4307191ab95d");
             nint dev5 = 0;
             if (qi(device, in dev5Guid, &dev5) < 0 || dev5 == 0)
                 throw new InvalidOperationException("ID3D12Device5 not supported.");
@@ -209,7 +210,7 @@ public static unsafe partial class DX12Runner
                 var unmapVb = (delegate* unmanaged[Stdcall]<nint, uint, void*, void>)(*(nint**)_vertexBuffer)[9];
                 var getVaVb = (delegate* unmanaged[Stdcall]<nint, ulong>)(*(nint**)_vertexBuffer)[11];
                 void* pVb = null;
-                mapVb(_vertexBuffer, 0, null, &pVb);
+                D3DShaderCompiler.Check(mapVb(_vertexBuffer, 0, null, &pVb), "Map vertex buffer");
                 float* verts = (float*)pVb;
                 verts[0] = 0.0f; verts[1] = 0.5f; verts[2] = 0.0f;
                 verts[3] = 0.5f; verts[4] = -0.5f; verts[5] = 0.0f;
@@ -252,8 +253,8 @@ public static unsafe partial class DX12Runner
 
                 ulong scratchSize = Math.Max(blasInfo.ScratchDataSizeInBytes, tlasInfo.ScratchDataSizeInBytes);
                 _scratchBuffer = CreateBuf(&defaultHeap, scratchSize, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 4);
-                _blasBuffer = CreateBuf(&defaultHeap, blasInfo.ResultDataMaxSizeInBytes, 0x800000, 4); // RAYTRACING_ACCELERATION_STRUCTURE
-                _tlasBuffer = CreateBuf(&defaultHeap, tlasInfo.ResultDataMaxSizeInBytes, 0x800000, 4);
+                _blasBuffer = CreateBuf(&defaultHeap, blasInfo.ResultDataMaxSizeInBytes, 0x400000, 4); // RAYTRACING_ACCELERATION_STRUCTURE
+                _tlasBuffer = CreateBuf(&defaultHeap, tlasInfo.ResultDataMaxSizeInBytes, 0x400000, 4);
                 _instanceBuffer = CreateBuf(&uploadHeap, (ulong)sizeof(D3D12_RAYTRACING_INSTANCE_DESC), D3D12_RESOURCE_STATE_GENERIC_READ, 0);
 
                 _scratchVa = ((delegate* unmanaged[Stdcall]<nint, ulong>)(*(nint**)_scratchBuffer)[11])(_scratchBuffer);
@@ -262,7 +263,7 @@ public static unsafe partial class DX12Runner
                 _instanceVa = ((delegate* unmanaged[Stdcall]<nint, ulong>)(*(nint**)_instanceBuffer)[11])(_instanceBuffer);
 
                 void* pInst = null;
-                ((delegate* unmanaged[Stdcall]<nint, uint, void*, void**, int>)(*(nint**)_instanceBuffer)[8])(_instanceBuffer, 0, null, &pInst);
+                D3DShaderCompiler.Check(((delegate* unmanaged[Stdcall]<nint, uint, void*, void**, int>)(*(nint**)_instanceBuffer)[8])(_instanceBuffer, 0, null, &pInst), "Map instance buffer");
                 D3D12_RAYTRACING_INSTANCE_DESC* inst = (D3D12_RAYTRACING_INSTANCE_DESC*)pInst;
                 *inst = default;
                 inst->Transform[0] = 1f; inst->Transform[5] = 1f; inst->Transform[10] = 1f;
@@ -305,7 +306,7 @@ public static unsafe partial class DX12Runner
                         };
                         buildAs(cmd4, &blasDesc, 0, null);
                     }
-                    D3D12_RESOURCE_BARRIER uavB = new() { Type = 2, pUavResource = _blasBuffer };
+                    D3D12_RESOURCE_BARRIER uavB = new() { Type = 2, pUavResource = 0 };
                     barrier(cmdList, 1, &uavB);
 
                     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC tlasDesc = new()
@@ -326,14 +327,15 @@ public static unsafe partial class DX12Runner
                     barrier(cmdList, 1, &tlasB);
                     Release(cmd4);
                 }
+                else throw new NotSupportedException("DXR requires ID3D12GraphicsCommandList4.");
                 _built = true;
             }
 
             var dispatch = (delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)vtbl[14];
             var setPso = (delegate* unmanaged[Stdcall]<nint, nint, void>)vtbl[25];
             var setRootSig = (delegate* unmanaged[Stdcall]<nint, nint, void>)vtbl[29];
-            var setRootSrv = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[34];
-            var setRootUav = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[36];
+            var setRootSrv = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[39];
+            var setRootUav = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[41];
 
             setRootSig(cmdList, _rootSignature);
             setRootUav(cmdList, 0, vramGpuVa);

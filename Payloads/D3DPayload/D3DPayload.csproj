@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
+    <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>d3d_stress</AssemblyName>
@@ -14,6 +14,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <StripSymbols>true</StripSymbols>
 
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishSingleFile Condition="!$([MSBuild]::IsOSPlatform('Windows'))">true</PublishSingleFile>
     <SelfContained Condition="!$([MSBuild]::IsOSPlatform('Windows'))">true</SelfContained>
     <EnableCompressionInSingleFile Condition="!$([MSBuild]::IsOSPlatform('Windows'))">true</EnableCompressionInSingleFile>
@@ -23,6 +24,8 @@
 
 <!-- Real DirectX 12 Compute & DXR Shaders -->
   <ItemGroup>
+    <SlangDx12Shader Include="../../Native/Vulkan/Shaders/ROP/vert_fullscreen.slang" Stage="vertex" Profile="sm_6_2" />
+    <SlangDx12Shader Include="../../Native/Vulkan/Shaders/ROP/frag_*.slang;../../Native/Vulkan/Shaders/Depth&amp;Stencil/frag_*.slang" Stage="fragment" Profile="sm_6_2" />
     <!-- Base ALU, Memory & TMU Workloads (Shader Model 6.2) -->
     <SlangDx12Shader Include="../../Native/Vulkan/Shaders/init_buffer.slang;
                              ../../Native/Vulkan/Shaders/ALU/alu_fp32.slang;
@@ -39,6 +42,7 @@
                              ../../Native/Vulkan/Shaders/TMU/tmu_aniso.slang;
                              ../../Native/Vulkan/Shaders/TMU/tmu_bc.slang;
                              ../../Native/Vulkan/Shaders/TMU/tmu_3d.slang">
+      <Stage>compute</Stage>
       <Profile>sm_6_2</Profile>
     </SlangDx12Shader>
 
@@ -46,6 +50,7 @@
     <SlangDx12Shader Include="../../Native/Vulkan/Shaders/RayTracing/rt_query.slang;
                              ../../Native/Vulkan/Shaders/RayTracing/rt_pipe.slang;
                              ../../Native/Vulkan/Shaders/RayTracing/rt_pipe_pos.slang">
+      <Stage>compute</Stage>
       <Profile>sm_6_6</Profile>
     </SlangDx12Shader>
   </ItemGroup>
@@ -59,12 +64,12 @@
     <MakeDir Directories="$(DxilOutputDir)" />
 
     <!-- Compile to DXIL using Slang's DXIL target -->
-    <Exec Command="slangc &quot;%(SlangDx12Shader.Identity)&quot; -target dxil -entry main -stage compute -profile %(SlangDx12Shader.Profile) -o &quot;$(DxilOutputDir)%(SlangDx12Shader.Filename).dxil&quot;"
+    <Exec Command="slangc &quot;%(SlangDx12Shader.Identity)&quot; -target dxil -entry main -stage %(SlangDx12Shader.Stage) -profile %(SlangDx12Shader.Profile) -o &quot;$(DxilOutputDir)%(SlangDx12Shader.Filename).dxil&quot;"
           Condition="'@(SlangDx12Shader)' != ''"
-          ContinueOnError="true" />
+          />
 
     <ItemGroup>
-      <_DxilCompiledFiles Include="$(DxilOutputDir)*.dxil" />
+      <_DxilCompiledFiles Include="@(SlangDx12Shader->'$(DxilOutputDir)%(Filename).dxil')" />
     </ItemGroup>
 
     <ItemGroup>
@@ -72,14 +77,15 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="CompileDx11GraphicsShaders" BeforeTargets="AssignTargetPaths;PrepareResources">
-    <PropertyGroup><DxbcOutputDir>$(IntermediateOutputPath)dxbc\</DxbcOutputDir></PropertyGroup>
-    <MakeDir Directories="$(DxbcOutputDir)" />
-    <Exec Command="slangc &quot;%(SlangDx11GraphicsShader.Identity)&quot; -target dxbc -entry main -stage %(SlangDx11GraphicsShader.Stage) -profile sm_5_0 -o &quot;$(DxbcOutputDir)%(SlangDx11GraphicsShader.Filename).dxbc&quot;" Condition="'@(SlangDx11GraphicsShader)' != ''" />
+  <ItemGroup>
+    <EmbeddedResource Include="Media/h264-idr.bin" LogicalName="Media.H264Idr" />
+    <Dx11Compute Include="../../Native/Vulkan/Shaders/ALU/alu_fp32.slang;../../Native/Vulkan/Shaders/ALU/alu_fp64.slang;../../Native/Vulkan/Shaders/ALU/alu_int32.slang;../../Native/Vulkan/Shaders/Memory/mem_bw.slang" />
+  </ItemGroup>
+  <Target Name="CompileDx11Compute" BeforeTargets="AssignTargetPaths">
+    <MakeDir Directories="$(IntermediateOutputPath)hlsl" />
+    <Exec Command="slangc &quot;%(Dx11Compute.Identity)&quot; -target hlsl -entry main -stage compute -profile sm_5_0 -o &quot;$(IntermediateOutputPath)hlsl/%(Dx11Compute.Filename).hlsl&quot;" />
     <ItemGroup>
-      <_DxbcCompiledFiles Include="$(DxbcOutputDir)*.dxbc" />
-      <EmbeddedResource Include="@(_DxbcCompiledFiles)" LogicalName="Shaders.DX11.%(_DxbcCompiledFiles.Filename).hlsl" />
+      <EmbeddedResource Include="@(Dx11Compute->'$(IntermediateOutputPath)hlsl/%(Filename).hlsl')" LogicalName="Shaders.DX11.%(Filename).hlsl" />
     </ItemGroup>
   </Target>
-
 </Project>

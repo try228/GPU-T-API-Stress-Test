@@ -36,7 +36,7 @@ public static class AppConfig
     /// <summary>
     /// Direct3D 9 and Direct3D 11 via DXVK and WineD3D.
     /// </summary>
-    public const bool EnableD3DLegacySupport = false;
+    public const bool EnableD3DLegacySupport = true;
 
     /// <summary>
     /// OpenCL 1.2+ and Mesa Rusticl compute backends.
@@ -51,7 +51,7 @@ public static class AppConfig
     /// <summary>
     /// AMD ROCm / HIP compute runtime backend.
     /// </summary>
-    public const bool EnableRocmSupport = false;
+    public const bool EnableRocmSupport = true;
 
     /// <summary>
     /// Intel oneAPI Level Zero compute backend.
@@ -77,8 +77,9 @@ public static class AppConfig
             TargetBackend.Gles or
             TargetBackend.Zink or TargetBackend.ZinkEs => EnableOpenGlSupport,
 
+            TargetBackend.D7vk or TargetBackend.WineD3d7 or
             TargetBackend.Dxvk9 or TargetBackend.Wd3d9 or
-            TargetBackend.Dxvk11 or TargetBackend.Wd3d11 => true,
+            TargetBackend.Dxvk11 or TargetBackend.Wd3d11 => EnableD3DLegacySupport,
 
             TargetBackend.Cl or TargetBackend.MesaCl => EnableOpenClSupport,
             TargetBackend.Cuda => EnableCudaSupport,
@@ -95,7 +96,7 @@ public static class AppConfig
     public static string GetBackendStatus(TargetBackend backend)
     {
         if (IsBackendEnabled(backend))
-            return "Active / Production Ready";
+            return "Enabled";
 
         return "Disabled by AppConfig Killswitch";
     }

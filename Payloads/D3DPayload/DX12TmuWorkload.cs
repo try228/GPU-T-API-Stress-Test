@@ -95,6 +95,7 @@ public static unsafe partial class DX12Runner
             catch (Exception ex)
             {
                 workload.Dispose();
+                initializationError = ex.Message;
                 Console.Error.WriteLine($"[DX12] {id} unavailable: {ex.Message}");
                 return null;
             }
@@ -235,8 +236,12 @@ public static unsafe partial class DX12Runner
                 throw new InvalidOperationException($"CreateCommittedResource (texture) failed (0x{hr:X8}).");
 
             nint* heapVtbl = *(nint**)_srvHeap;
-            nuint cpuStart = ((delegate* unmanaged[Stdcall]<nint, nuint>)heapVtbl[9])(_srvHeap);
-            _srvGpuHandle = ((delegate* unmanaged[Stdcall]<nint, ulong>)heapVtbl[10])(_srvHeap);
+            // The Windows COM ABI returns descriptor handle structs through an output pointer.
+            nuint cpuStart = 0;
+            ulong gpuStart = 0;
+            ((delegate* unmanaged[Stdcall]<nint, nuint*, nuint*>)heapVtbl[9])(_srvHeap, &cpuStart);
+            ((delegate* unmanaged[Stdcall]<nint, ulong*, ulong*>)heapVtbl[10])(_srvHeap, &gpuStart);
+            _srvGpuHandle = gpuStart;
             uint inc = getIncrement(device, 0);
 
             D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = new()
@@ -259,7 +264,7 @@ public static unsafe partial class DX12Runner
             var setHeaps = (delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)vtbl[28];
             var setRootSig = (delegate* unmanaged[Stdcall]<nint, nint, void>)vtbl[29];
             var setRootTable = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[31];
-            var setRootUav = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[36];
+            var setRootUav = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)vtbl[41];
 
             nint heap = _srvHeap;
             setRootSig(cmdList, _rootSignature);

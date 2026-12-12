@@ -69,6 +69,12 @@ public static unsafe partial class RocmNative
     [LibraryImport(HipLib, EntryPoint = "hipDeviceReset")]
     public static partial int hipDeviceReset();
 
+    [LibraryImport(HipLib)]
+    public static partial int hipMemcpy(nint dst, nint src, nuint bytes, int kind);
+
+    [LibraryImport(HipLib)]
+    public static partial int hipMemset(nint dst, int value, nuint bytes);
+
     [LibraryImport(HipLib, EntryPoint = "hipMalloc")]
     public static partial int hipMalloc(nint* ptr, nuint size);
 

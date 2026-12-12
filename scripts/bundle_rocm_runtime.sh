@@ -1,38 +1,34 @@
 #!/usr/bin/env bash
-# Bundles minimal ROCm/HIP runtime libraries into <publish-directory>/payloads/rocm
-# without copying the entire ROCm SDK.
-#
-# System prerequisites that cannot be safely redistributed and must be installed
-# on the target machine:
-#   - AMDGPU kernel driver (/dev/kfd) with user in `video` and `render` groups
-#   - HSA runtime (hsa-rocr / hsa-runtime64) and AMD COMGR (amd_comgr)
-#   - HIP RT (hiprt) + hiprt_device.h headers in /opt/rocm/include if using gput-hiprt
-#     when not bundled
+# The target still needs amdgpu/KFD, HSA, COMGR and their system dependencies.
 set -euo pipefail
-
 prefix=${1:?usage: bundle_rocm_runtime.sh <publish-directory> [rocm-library-directory]}
 roc_lib=${2:-/opt/rocm/lib}
 target="$prefix/payloads/rocm"
 mkdir -p "$target"
 
-for library in libamdhip64.so libhiprtc.so libhiprtc-builtins.so; do
-    source="$roc_lib/$library"
-    if [[ ! -e "$source" ]]; then
-        printf 'Missing ROCm library: %s\n' "$source" >&2
-        exit 1
+# Keep the ELF SONAME. HIPRTC and the native HIP RT worker load versioned names.
+copy_library() {
+    local source=$1 name soname
+    name=$(basename "$source")
+    soname=$(readelf -d "$source" | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
+    cp -L "$source" "$target/$name"
+    if [[ -n "$soname" && "$name" != "$soname" ]]; then
+        ln -sfn "$name" "$target/$soname"
     fi
-    cp -aL "$source" "$target/$library"
+}
+for library in libamdhip64.so libhiprtc.so libhiprtc-builtins.so; do
+    copy_library "$roc_lib/$library"
 done
-
-if [[ -e "$roc_lib/libhiprt64.so" ]]; then
-    cp -aL "$roc_lib/libhiprt64.so" "$target/libhiprt64.so"
-fi
-
-for library in "$target"/*.so; do
-    patchelf --set-soname "$(basename "$library")" "$library"
-    patchelf --set-rpath '$ORIGIN:/opt/rocm/lib' "$library"
+for license in "$roc_lib"/../share/doc/hip/LICENSE* /usr/share/licenses/hip-runtime-amd/LICENSE; do
+    if [[ -f "$license" ]]; then cp -L "$license" "$target/LICENSE-HIP"; break; fi
 done
-
-if [[ -f "$prefix/payloads/gput-hiprt" ]]; then
-    patchelf --set-rpath '$ORIGIN:$ORIGIN/rocm:/opt/rocm/lib' "$prefix/payloads/gput-hiprt"
+if [[ -f "$prefix/payloads/libgput-hiprt.so" ]]; then
+    rt_lib=${HIPRT_LIB:-$roc_lib}
+    for license in "$rt_lib"/../share/doc/hiprt/LICENSE* /usr/share/licenses/hiprt/LICENSE; do
+        if [[ -f "$license" ]]; then cp -L "$license" "$target/LICENSE-HIPRT"; break; fi
+    done
+    copy_library "$rt_lib/libhiprt64.so"
+    cp "$rt_lib"/hiprt*_amd.hipfb "$rt_lib"/hiprt*_amd_lib_linux.bc "$target/"
+    mkdir -p "$target/include"
+    cp -rL "$rt_lib/../include/hiprt" "$target/include/"
 fi

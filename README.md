@@ -2,6 +2,28 @@
 
 Standalone Native AOT GPU benchmark and compute/graphics stress test for **GPU-T**.
 
+## Run the Linux x64 package
+
+Keep the executable, `libglfw.so.3` and `payloads/` together. From the extracted directory run
+
+```bash
+./GPU-T.StressTest --list-gpus
+./GPU-T.StressTest -b vk -d 10
+./GPU-T.StressTest -b dx7 -d 10
+./GPU-T.StressTest -b dx11 --workload alu_fp32 -d 10
+./GPU-T.StressTest -b dx12 --workload rop_rgba8 -d 10
+./GPU-T.StressTest -b rocm --workload mem_bw -d 10
+./GPU-T.StressTest --extended -b cl --workload alu_fp32 -d 10
+```
+
+The default backend is Vulkan. Use a positive duration for an automatic run. Vulkan and HIP timed runs work without a window. Other interactive backends may require a desktop session. With no duration, open the interactive controls or stop a continuous workload with Ctrl+C.
+
+Direct3D uses an installed Wine or Proton runtime. For DX7 use a D7VK-capable build such as GE-Proton 11. Select a runtime with `--runtime GE-Proton`. When stdin is redirected the launcher prefers GE-Proton, then another compatible Proton, then Wine. Proton data lives under `~/.local/share/GPU-T/proton`.
+
+The HIP bundle supplies the HIP runtime, HIPRTC and builtins. The host needs a compatible AMD driver, access to /dev/kfd and the render node, HSA, COMGR and their runtime dependencies. Check missing dependencies with `ldd payloads/rocm/libamdhip64.so`. HIP RT requires a supported RDNA device and a package built with the optional HIP RT worker.
+
+Use `--extended` for OpenCL, Rusticl, oneAPI, CUDA, GLES and Zink. OpenCL enumerates its own devices. Check the active device printed by the backend. CUDA requires an installed CUDA driver or a separately configured compatible translation layer. Hardware and driver support determine which workloads can run.
+
 ---
 
 ## Prerequisites
@@ -22,7 +44,7 @@ Standalone Native AOT GPU benchmark and compute/graphics stress test for **GPU-T
 * **Vulkan 1.0+** capable driver and loader (`vulkan-tools`, Mesa / NVIDIA / Intel compute drivers). Requires instance extension `VK_KHR_get_physical_device_properties2`.
 * **Hardware Ray Tracing** requires driver support for `VK_KHR_acceleration_structure`, `VK_KHR_buffer_device_address`, and `VK_KHR_ray_query` / `VK_KHR_ray_tracing_pipeline`.
 * **Hardware Video Engines** require driver support for `VK_KHR_video_queue`, `VK_KHR_video_decode_queue`, and/or `VK_KHR_video_encode_queue`.
-* **FFmpeg (`ffmpeg`)**: Recommended on Linux with VA-API support (`ffmpeg -hwaccel vaapi`) for 100% ASIC power and thermal saturation of hardware media engines (AMD VCN, Intel QuickSync, NVIDIA NVENC/NVDEC).
+* **FFmpeg (`ffmpeg`)**: Recommended on Linux with VA-API support (`ffmpeg -hwaccel vaapi`) for workloads that use hardware media engines (AMD VCN, Intel QuickSync, NVIDIA NVENC/NVDEC).
 * **Wine / Proton** (required only for Windows Direct3D backends via DXVK / VKD3D).
 * **Vulkan Validation Layers** (`vulkan-validation-layers`), optional, for `--debug`.
 
@@ -30,29 +52,23 @@ Standalone Native AOT GPU benchmark and compute/graphics stress test for **GPU-T
 
 ## Build
 
-### 1. Windows Direct3D payload (Optional)
+### Linux release archive
 
-Publishes a trimmed `win-x64` payload used for Wine/Proton translation benchmarks:
-
-```bash
-dotnet publish Payloads/D3DPayload \
-  -c Release \
-  -r win-x64 \
-  -o bin/Release/net10.0/linux-x64/publish/payloads
-```
-
-### 2. Linux Native AOT binary
+The Linux build of the Windows payload uses a self-contained .NET executable. It needs Slang with the DXC library available. CI builds the same Windows project with Native AOT on Windows. Use a fresh output directory.
 
 ```bash
-dotnet publish -c Release -r linux-x64
+out=$(mktemp -d)
+dotnet publish -c Release -r linux-x64 -o "$out"
+dotnet publish Payloads/D3DPayload -c Release -r win-x64 -o "$out/payloads"
+i686-w64-mingw32-gcc -O2 Payloads/DX7Payload/dx7_stress.c -o "$out/payloads/d3d7_stress.exe" -lddraw -ldxguid -luser32
+bash scripts/bundle_rocm_runtime.sh "$out" /opt/rocm/lib
+bash scripts/package_release.sh "$out"
+bash scripts/smoke_release.sh artifacts/GPU-T.StressTest-linux-x64.tar.gz vk:alu_fp32 dx7 dx11 dx12 rocm
 ```
 
-The build pipeline automatically invokes `slangc`, `glslangValidator`, and `spirv-as` to compile all shaders into SPIR-V binaries and embed them directly into the output executable.
+The archive has three launchable files: the Linux sidecar, the x86 DX7 payload and the x64 DX9/11/12 payload. Optional Linux native modules are shared libraries.
 
-The resulting binary will be located at:
-`./bin/Release/net10.0/linux-x64/publish/GPU-T.StressTest`
-
----
+For HIP RT, configure `Payloads/GpuWorkers` with CMake and `-DGPUT_HIPRT=ON -DCMAKE_PREFIX_PATH=/opt/rocm`. Build and install it into the output directory before bundling. Set `HIPRT_LIB` if HIP RT is installed separately. The packager verifies both PE architectures, extracts the archive, runs the help command and generates a SHA-256 checksum. The smoke script takes an optional list of hardware tests. Each runs for two seconds plus startup and shutdown.
 
 ## Usage
 
@@ -64,11 +80,11 @@ The resulting binary will be located at:
 
 | Option                          | Description                                                                                          |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `-b, --backend <api>`           | Target backend API. Default: `gl`.                                                                   |
+| `-b, --backend <api>`           | Target backend API. Default: `vk`.                                                                   |
 | `-g, --gpu <index\|name>`       | Target GPU by numeric index (`0`, `1`) or vendor/device substring (`amd`, `intel`, `nvidia`).        |
 | `-d, --duration <sec>`          | Test duration in seconds (`0` for unlimited). Default: `0`.                                          |
 | `-m, --mock-gpu <target>`       | Override hardware detection profile: `nvidia` (RTX 5090), `intel` (Arc B580), `rdna3` (RX 7900 GRE), `pascal` (GTX 1080). |
-| `--experimental`                | Enable experimental unfinished backends.                                                             |
+| `--extended`                    | Enable additional backends.                                                             |
 | `--debug`, `-dbg`, `--vk-debug` | Enable Vulkan debug messenger (`VK_EXT_debug_utils`) with colorized console output.                  |
 | `--list-gpus`                   | List detected GPUs and PCI IDs, then exit.                                                           |
 | `-h, --help`                    | Show help and exit.                                                                                  |
@@ -94,7 +110,7 @@ The resulting binary will be located at:
 
 | Identifier           | Target API                                                               |
 | -------------------- | ------------------------------------------------------------------------ |
-| `gl`, `opengl`       | Desktop OpenGL 3.3 Core (**Default**)                                    |
+| `gl`, `opengl`       | Desktop OpenGL 3.3 Core                                    |
 | `gles`, `opengles`   | OpenGL ES 3.0                                                            |
 | `vk`, `vulkan`       | Vulkan 1.0/1.3 Compute, Matrix, Hardware RT, Graphics & Video Pipelines  |
 | `zink`               | OpenGL over Vulkan (Mesa Zink)                                           |
@@ -109,6 +125,7 @@ The resulting binary will be located at:
 
 | Identifier                   | Translation Layer                                     |
 | ---------------------------- | ----------------------------------------------------- |
+| `dx7`, `d7vk`, `wd3d_7`       | Direct3D 7 over D7VK or WineD3D                       |
 | `dxvk_9`, `dx9`              | Direct3D 9 over Vulkan (DXVK)                         |
 | `wd3d_9`                     | Direct3D 9 over OpenGL (WineD3D)                      |
 | `dxvk_11`, `dx11`, `dxvk`    | Direct3D 11 over Vulkan (DXVK)                        |
@@ -120,21 +137,14 @@ The resulting binary will be located at:
 
 ## Technical Notes
 
-### Vulkan Architecture & Workload Details
+### Workloads
 
-Detailed documentation regarding the Vulkan stress test pipelines has been extracted into a dedicated guide:
-
-👉 **[VULKANTESTS.md](VULKANTESTS.md)**
-
-It covers in-depth technical specifications for:
-* **Device Scoring & Adapter Filtering:** Automatic discrete GPU prioritization and rejection of virtualized/software drivers.
-* **ALU Pipelines:** FP32, FP16, BF16, FP64, INT8–INT64, and vectorized DP4A/DP2A dot products.
-* **Cooperative Matrix / Tensor Math:** Subgroup KHR, legacy NVIDIA NV1, workgroup-scoped NV2, and Intel XMX INT4.
-* **Hardware Ray Tracing:** In-GPU BVH construction (BLAS/TLAS), Ray Query, RT Pipeline, SER, OMM, and Position Fetch.
-* **Memory & Cache Hierarchy:** Adaptive sweep buffer sizing, L1/L2 cache, L3 Infinity Cache, and pointer-chasing latency.
-* **Graphics Pipeline:** ROP fillrate (RGBA8, RGBA16F, RGBA32F, Blending, MSAA, MRT2/4/8) and Depth/Stencil throughput (Early-Z, Hi-Z).
-* **Hardware Video Engines:** Vulkan Video queue synchronization, Linux DRM node matching (`renderD*`), and hybrid hardware ASIC burning (AV1, HEVC, H.264, VP9).
-* **Validation & Debugging:** Step-by-step instructions for enabling `VK_LAYER_KHRONOS_validation`.
+* Vulkan supports individual workloads such as `alu_fp32`, `mem_bw` and `rt_query` according to the device capabilities.
+* HIP, CUDA and OpenCL support `alu_fp32`, `alu_int32`, `mem_bw`, `mem_stream` and `mem_lat`. HIP also supports `mat_fp16` and optionally `rt_query`. CUDA supports `mat_fp16` on compatible hardware. OptiX, XMX and Embree require separately built workers.
+* DX7 supports `rop_rgba8`, `rop_blend`, `tmu_bdt` and `ds_earlyz`. DX9 supports `rop_rgba8` and `rop_blend`.
+* GL, GLES and Zink support `mem_bw`, `rop_rgba8`, `rop_blend`, `rop_mrt2`, `rop_mrt4`, `rop_mrt8`, `rop_msaa` and `ds_stencil` subject to context capabilities.
+* Level Zero supports `alu_fp32` and `alu_int32`.
+* DX11 and DX12 offer ALU, ROP, texture and depth tests. DX12 exposes `vid_dec_h264` on drivers with D3D12 Video Decode and decode statistics. It repeats a synthetic H.264 IDR and reports successfully decoded frames. Use `--help` for command-line options.
 
 ### Mock Profiles
 
@@ -158,29 +168,3 @@ Use `--mock-gpu` to test device probing, UI layout, and RT matrix locking withou
   ```
 
 *(There is no WineD3D-over-Zink path, as chaining WineD3D → OpenGL → Zink → Vulkan adds unnecessary overhead.)*
-
-### ZLUDA & Rusticl
-
-* **CUDA Backend:** Automatically detects if running on native NVIDIA hardware or through ZLUDA on AMD/Intel GPUs.
-* **Rusticl:** Expect a brief delay on startup while OpenCL kernels are JIT-compiled by Clang/LLVM.
-```
-
----
-
-## Hardware Verification & Packaging
-
-### Verified on Local Hardware
-* **AMD Radeon RX 7900 GRE (RADV NAVI31):**
-  * Vulkan (`-b vk`) compute (`--mode alu_int32`) and hardware ray tracing (`--mode rt_query`) verified.
-  * DirectX 11 (`d3d_stress.exe --api dx11`) verified under `proton-cachyos-native` with DXVK (`WINEDLLOVERRIDES=d3d11,dxgi,d3d9=n,b`, `PROTON_USE_WINED3D=0`).
-* **Intel UHD Graphics 750:**
-  * oneAPI / Level Zero (`-b oneapi --experimental`) device initialization verified; requires an active display/Wayland/X11 session for the GLFW window.
-
-### Built / Supported in CI (Awaiting Target Hardware)
-* **NVIDIA RTX (OptiX, CUDA, NV1/NV2 Matrix, Legacy RT):** Built and supported in CI; requires an NVIDIA GPU + driver (`libcuda.so.1`).
-* **Intel Arc (XMX, Level Zero RT):** Built and supported in CI; requires Intel Arc hardware + Level Zero RT runtime.
-
-### Host & CI Build Requirements
-* **ROCm & ZLUDA (`-b rocm`, `-b cuda` via ZLUDA):** Requires `hip-runtime-amd` (`/opt/rocm/lib/libamdhip64.so`) on the host. `scripts/bundle_rocm_runtime.sh` also requires `libamdhip64.so` to bundle ROCm runtime libraries.
-* **Windows DX11/DX12 Payload (`Payloads/D3DPayload`):** Native AOT `win-x64` compilation is not supported on Linux (`Cross-OS native compilation is not supported`); CI builds this on `windows-latest`.
-* **Windows DX7 Payload (`Payloads/DX7Payload/dx7_stress.c`):** Requires `mingw-w64` (`i686-w64-mingw32-gcc` with Win32 headers) to compile the x86 `d3d7_stress.exe` binary.

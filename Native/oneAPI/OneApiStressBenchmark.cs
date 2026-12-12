@@ -1,3 +1,4 @@
+using GPU_T.StressTest.Native.Compute;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Silk.NET.Input;
@@ -45,7 +46,7 @@ public sealed unsafe class OneApiStressBenchmark
     /// <summary>
     /// Runs the Intel oneAPI Level Zero compute benchmark on the requested GPU device.
     /// </summary>
-    public static void Run(CancellationToken hostCt, int initialDuration = 0, int selectedGpuIndex = 0, GpuDeviceDescriptor? targetGpu = null)
+    public static void Run(CancellationToken hostCt, int initialDuration = 0, int selectedGpuIndex = 0, string? workload = null, GpuDeviceDescriptor? targetGpu = null)
     {
         GlfwWindowing.RegisterPlatform();
         GlfwInput.RegisterPlatform();
@@ -121,6 +122,12 @@ public sealed unsafe class OneApiStressBenchmark
         Console.WriteLine($"[OneAPIEngine] Compute Device:  [{targetIdx}] {devName} (Clock: {target.Clock} MHz)\n");
         Console.ResetColor();
 
+        if (workload is "mat_fp16" or "rt_query")
+        {
+            NativeGpuWorker.Run(workload == "mat_fp16" ? "gput-xmx" : "gput-embree", devName, initialDuration, hostCt);
+            return;
+        }
+
         // 2. Create Context, Queue, and CommandList on target GPU
         Console.WriteLine("[OneAPIEngine] Step 2/6: Creating Context and Queues...");
         ZeContextDesc ctxDesc = new() { stype = OneApiNative.ZE_STRUCTURE_TYPE_CONTEXT_DESC };
@@ -151,15 +158,15 @@ public sealed unsafe class OneApiStressBenchmark
 
         // 4. Load SPIR-V module
         Console.WriteLine("[OneAPIEngine] Step 4/6: Compiling OpenCL.std SPIR-V in IGC...");
-        var spirv = GetLevelZeroOpenClSpirV();
-        fixed (uint* pCode = spirv)
+        var spirv = ComputeWorkload.ReadResource("Compute.bench.spv");
+        fixed (byte* pCode = spirv)
         {
             ZeModuleDesc modDesc = new()
             {
                 stype = OneApiNative.ZE_STRUCTURE_TYPE_MODULE_DESC,
                 pNext = null,
                 format = OneApiNative.ZE_MODULE_FORMAT_IL_SPIRV,
-                inputSize = (nuint)(spirv.Length * sizeof(uint)),
+                inputSize = (nuint)spirv.Length,
                 pInputModule = (byte*)pCode,
                 pBuildFlags = null,
                 pConstants = null
@@ -195,7 +202,7 @@ public sealed unsafe class OneApiStressBenchmark
             s_module = module;
         }
 
-        fixed (byte* pKName = "stress_kernel\0"u8)
+        fixed (byte* pKName = workload == "alu_int32" ? "bench_int32"u8 : "bench_fp32"u8)
         {
             ZeKernelDesc kernDesc = new() { stype = OneApiNative.ZE_STRUCTURE_TYPE_KERNEL_DESC, pKernelName = pKName };
             nint kernel;
@@ -207,6 +214,9 @@ public sealed unsafe class OneApiStressBenchmark
             int argRes = OneApiNative.zeKernelSetArgumentValue(s_kernel, 0, (nuint)sizeof(nint), &bufArg);
             if (argRes != 0) throw new InvalidOperationException($"zeKernelSetArgumentValue failed with code: {argRes}");
 
+            uint seed = 1;
+            argRes = OneApiNative.zeKernelSetArgumentValue(s_kernel, 1, sizeof(uint), &seed);
+            if (argRes != 0) throw new InvalidOperationException($"Failed to set seed: {argRes}");
             int groupRes = OneApiNative.zeKernelSetGroupSize(s_kernel, 64, 1, 1);
             if (groupRes != 0) throw new InvalidOperationException($"zeKernelSetGroupSize failed with code: {groupRes}");
         }
@@ -221,6 +231,7 @@ public sealed unsafe class OneApiStressBenchmark
 
         // 5. Dedicated compute execution thread
         using var computeCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt);
+        int workerError = 0;
         var computeThread = new Thread(() =>
         {
             nint clist = s_cmdList;
@@ -232,13 +243,10 @@ public sealed unsafe class OneApiStressBenchmark
                     continue;
                 }
 
-                for (int p = 0; p < 16; p++)
-                {
-                    OneApiNative.zeCommandQueueExecuteCommandLists(s_queue, 1, &clist, nint.Zero);
-                    s_totalDispatches++;
-                }
-
-                OneApiNative.zeCommandQueueSynchronize(s_queue, ulong.MaxValue);
+                int result = OneApiNative.zeCommandQueueExecuteCommandLists(s_queue, 1, &clist, nint.Zero);
+                if (result == 0) result = OneApiNative.zeCommandQueueSynchronize(s_queue, ulong.MaxValue);
+                if (result != 0) { workerError = result; return; }
+                s_totalDispatches++;
             }
         })
         {
@@ -364,15 +372,17 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
                     }
                 };
             }
+            if (initialDuration > 0) StartBenchmark();
         };
 
         window.Update += (delta) =>
         {
-            if (hostCt.IsCancellationRequested) window.Close();
+            if (hostCt.IsCancellationRequested || Volatile.Read(ref workerError) != 0) window.Close();
 
             if (s_isBenchmarking && s_targetDurationSec > 0 && s_benchTimer.Elapsed.TotalSeconds >= s_targetDurationSec)
             {
                 StopBenchmark();
+                if (initialDuration > 0) window.Close();
                 Console.WriteLine($"[Benchmark] Target {s_targetDurationSec}s completed. Stopped.");
             }
         };
@@ -384,7 +394,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
             if (s_isBenchmarking) animTime += 0.02f;
 
             double elapsed = s_isBenchmarking ? s_benchTimer.Elapsed.TotalSeconds : 0.0;
-            double tflops = s_isBenchmarking ? (s_currentDps * 0.524288 * 64.0) / 1000.0 : 0.0;
+            double tflops = s_isBenchmarking && workload != "alu_int32" ? s_currentDps * Workgroups * 64 * 256 * 12 / 1e12 : 0.0;
 
             fixed (uint* pUi = uiPixels)
             {
@@ -423,7 +433,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         window.Closing += () =>
         {
             computeCts.Cancel();
-            computeThread.Join(500);
+            computeThread.Join();
 
             if (gl != null)
             {
@@ -444,6 +454,8 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         };
 
         window.Run();
+        if (workerError != 0) throw new InvalidOperationException($"Level Zero execution failed: {workerError}");
+        Console.WriteLine($"[Level Zero] {workload ?? "alu_fp32"}: {s_totalDispatches} completed dispatches.");
     }
 
     private static int MatchLevelZeroDevice(List<(nint Driver, nint Device, string Name, uint Clock, int Index)> devices, GpuDeviceDescriptor? targetGpu, int selectedIndex)
@@ -476,29 +488,6 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
 
         return -1;
     }
-
-    private static uint[] GetLevelZeroOpenClSpirV() => new uint[]
-    {
-        0x07230203, 0x00010000, 0x00080001, 0x0000000a, 0x00000000,
-        0x00020011, 0x00000004,
-        0x00020011, 0x00000006,
-        0x00020011, 0x0000000b,
-        0x0005000b, 0x00000001, 0x6e65704f, 0x732e4c43, 0x00006474,
-        0x0003000e, 0x00000002, 0x00000002,
-        0x0007000f, 0x00000006, 0x00000005, 0x65727473, 0x6b5f7373, 0x656e7265, 0x0000006c,
-        0x00030003, 0x00000003, 0x00030d40,
-        0x00020013, 0x00000002,
-        0x00040015, 0x00000003, 0x00000020, 0x00000000,
-        0x00040020, 0x00000004, 0x00000005, 0x00000003,
-        0x00040021, 0x00000006, 0x00000002, 0x00000004,
-        0x0004002b, 0x00000003, 0x00000007, 0x00000001,
-        0x00050036, 0x00000002, 0x00000005, 0x00000000, 0x00000006,
-        0x00030037, 0x00000004, 0x00000008,
-        0x000200f8, 0x00000009,
-        0x0003003e, 0x00000008, 0x00000007,
-        0x000100fd,
-        0x00010038
-    };
 
     private static uint CreateGlProgram(GL gl, string vsSrc, string fsSrc)
     {
@@ -565,7 +554,6 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
     {
         s_isBenchmarking = false;
         s_benchTimer.Stop();
-        if (s_queue != nint.Zero) OneApiNative.zeCommandQueueSynchronize(s_queue, ulong.MaxValue);
         Console.WriteLine("[UI] >> BENCHMARK STOPPED <<");
     }
 }

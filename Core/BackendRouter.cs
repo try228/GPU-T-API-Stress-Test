@@ -91,7 +91,7 @@ public static class BackendRouter
             TargetBackend.D7vk => available.Where(r => D7vkProton.GetEnableFlag(r) != null).ToList(),
             TargetBackend.Vkd3d => available.Where(r => r.Type == RuntimeType.Wine).ToList(),
             TargetBackend.Vkd3dP => available.Where(r => r.Type == RuntimeType.Proton).ToList(),
-            TargetBackend.Dxvk9 or TargetBackend.Dxvk11 or TargetBackend.Wd3d9 or TargetBackend.Wd3d11 => available.ToList(),
+            TargetBackend.WineD3d7 or TargetBackend.Dxvk9 or TargetBackend.Dxvk11 or TargetBackend.Wd3d9 or TargetBackend.Wd3d11 => available.ToList(),
             _ => []
         };
 
@@ -103,7 +103,6 @@ public static class BackendRouter
             return null;
         }
 
-        if (filtered.Count == 1) return filtered[0];
 
         string? envRuntime = Environment.GetEnvironmentVariable("GPUT_RUNTIME");
         if (!string.IsNullOrWhiteSpace(envRuntime))
@@ -119,7 +118,13 @@ public static class BackendRouter
                 Console.WriteLine($"[Agent] Selected Runtime via --runtime: {byMatch.Name} ({byMatch.ExecutablePath})");
                 return byMatch;
             }
+            throw new ArgumentException($"No compatible runtime matches '{envRuntime}'.");
         }
+
+        if (filtered.Count == 1) return filtered[0];
+        var preferred = filtered.FirstOrDefault(r => r.Name.StartsWith("GE-Proton", StringComparison.OrdinalIgnoreCase))
+            ?? filtered.FirstOrDefault(r => r.Type == RuntimeType.Proton) ?? filtered[0];
+        if (Console.IsInputRedirected) return preferred;
 
         Console.WriteLine("\n==================================================");
         Console.WriteLine($" Compatible runtimes for [{backend}]:");
@@ -133,6 +138,7 @@ public static class BackendRouter
         while (true)
         {
             string? line = Console.ReadLine();
+            if (line == null) return preferred;
             if (int.TryParse(line, out int idx) && idx >= 1 && idx <= filtered.Count)
             {
                 return filtered[idx - 1];

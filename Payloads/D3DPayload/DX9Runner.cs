@@ -72,7 +72,7 @@ public static unsafe partial class DX9Runner
     [LibraryImport(D3D9Lib, EntryPoint = "Direct3DCreate9")]
     public static partial nint Direct3DCreate9(uint sdkVersion);
 
-    public static void Run(int durationSec)
+    public static void Run(int durationSec, string? workload = null)
     {
         nint hwnd = Win32Window.Create("GPU-T Direct3D 9 Stress Test", PixelUiEngine.BaseWidth, PixelUiEngine.BaseHeight);
 
@@ -157,7 +157,10 @@ public static unsafe partial class DX9Runner
             (delegate* unmanaged[Stdcall]<nint, D3DLOCKED_RECT*, void*, uint, int>)surfVtbl[13];
         delegate* unmanaged[Stdcall]<nint, int> unlockRect = (delegate* unmanaged[Stdcall]<nint, int>)surfVtbl[14];
 
-        setRenderState(device, D3DRS_ALPHABLENDENABLE, 1);
+        if (workload is not (null or "rop_rgba8" or "rop_blend"))
+            throw new NotSupportedException($"Unknown DX9 workload '{workload}'.");
+        bool blend = workload != "rop_rgba8";
+        D3DShaderCompiler.Check(setRenderState(device, D3DRS_ALPHABLENDENABLE, blend ? 1u : 0u), "Set DX9 blend mode");
         setRenderState(device, D3DRS_SRCBLEND, D3DBLEND_ONE);
         setRenderState(device, D3DRS_DESTBLEND, D3DBLEND_ONE);
 
@@ -171,6 +174,7 @@ public static unsafe partial class DX9Runner
         ulong totalFrames = 0, lastFrames = 0;
         double currentFps = 60.0;
         float animTime = 0f;
+        long draws = 0;
         uint[] uiPixels = new uint[PixelUiEngine.BaseWidth * PixelUiEngine.BaseHeight];
 
         Win32Window.OnMouseClick = (mx, my) =>
@@ -218,6 +222,7 @@ public static unsafe partial class DX9Runner
         {
             if (isBenchmarking && targetDuration > 0 && benchTimer.Elapsed.TotalSeconds >= targetDuration)
             {
+                if (durationSec > 0) break;
                 isBenchmarking = false;
             }
 
@@ -233,7 +238,8 @@ public static unsafe partial class DX9Runner
 
                 for (int p = 0; p < 4096; p++)
                 {
-                    drawPrimitiveUp(device, D3DPT_TRIANGLESTRIP, 2, quadVerts, (uint)sizeof(D3DVERTEX));
+                    D3DShaderCompiler.Check(drawPrimitiveUp(device, D3DPT_TRIANGLESTRIP, 2, quadVerts, (uint)sizeof(D3DVERTEX)), "DX9 draw");
+                    draws++;
                 }
 
                 endScene(device);
@@ -263,7 +269,7 @@ public static unsafe partial class DX9Runner
                 }
             }
 
-            present(device, null, null, nint.Zero, null);
+            D3DShaderCompiler.Check(present(device, null, null, nint.Zero, null), "Present DX9");
             totalFrames++;
 
             if (fpsTimer.ElapsedMilliseconds >= 250)
@@ -275,5 +281,6 @@ public static unsafe partial class DX9Runner
 
             if (!isBenchmarking) Thread.Sleep(16);
         }
+        Program.Report($"[DX9] {workload ?? "rop_blend"}: {draws} submitted draws.");
     }
 }

@@ -71,6 +71,8 @@ public class D3DTestRegistry
         AddItem("rt_omm",   "OMM OPACITY MAP",  "RAY TRACING", false, false);
         AddItem("rt_pos",   "RT POSITION FETCH", "RAY TRACING", hasRayQuery, false);
 
+        AddItem("vid_dec_h264", "H.264 DECODE", "VIDEO", true, false);
+
         // 6. ROP: COLOR & MRT
         AddItem("rop_rgba8",   "RGBA8 FILLRATE",    "ROP: COLOR & MRT", true, false);
         AddItem("rop_rgba16f", "RGBA16F HDR RATE",   "ROP: COLOR & MRT", true, false);

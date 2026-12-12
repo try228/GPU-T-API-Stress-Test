@@ -1,3 +1,6 @@
+using GPU_T.StressTest.Native.Compute;
+using GPU_T.StressTest.Core;
+using static GPU_T.StressTest.Core.MemoryCopyBenchmark;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Silk.NET.Input;
@@ -44,7 +47,7 @@ public sealed unsafe class OpenClStressBenchmark
     /// <summary>
     /// Executes the OpenCL or Rusticl stress benchmark on the requested GPU device.
     /// </summary>
-    public static void Run(CancellationToken hostCt, int initialDuration = 0, bool isRusticl = false, string? gpuArg = null, int fallbackIndex = 0)
+    public static void Run(CancellationToken hostCt, int initialDuration = 0, bool isRusticl = false, string? gpuArg = null, int fallbackIndex = 0, string? workload = null)
     {
         GlfwWindowing.RegisterPlatform();
         GlfwInput.RegisterPlatform();
@@ -89,6 +92,17 @@ public sealed unsafe class OpenClStressBenchmark
         s_queue = OpenClNative.clCreateCommandQueue(s_context, device, 0, &err);
         if (err != 0) throw new InvalidOperationException($"clCreateCommandQueue failed with code: {err}");
 
+        if (workload != null)
+        {
+            try { RunWorkload(hostCt, initialDuration, device, workload); }
+            finally
+            {
+                OpenClNative.clReleaseCommandQueue(s_queue);
+                OpenClNative.clReleaseContext(s_context);
+            }
+            return;
+        }
+
         // 3. Allocate VRAM buffer (16 MB)
         s_clBuffer = OpenClNative.clCreateBuffer(s_context, OpenClNative.CL_MEM_READ_WRITE, BufferSize, null, &err);
         if (err != 0) throw new InvalidOperationException($"clCreateBuffer failed with code: {err}");
@@ -104,12 +118,13 @@ public sealed unsafe class OpenClStressBenchmark
 
             fixed (nint* pBuf = &s_clBuffer)
             {
-                OpenClNative.clSetKernelArg(s_kernel, 0, (nuint)sizeof(nint), pBuf);
+                Check(OpenClNative.clSetKernelArg(s_kernel, 0, (nuint)sizeof(nint), pBuf), "clSetKernelArg");
             }
         }
 
         // 5. Compute Thread: 100% Saturation on the chosen OpenCL GPU
         using var computeCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt);
+        int workerError = 0;
         var computeThread = new Thread(() =>
         {
             float timeVal = 0f;
@@ -125,15 +140,11 @@ public sealed unsafe class OpenClStressBenchmark
                 }
 
                 timeVal += 0.05f;
-                OpenClNative.clSetKernelArg(s_kernel, 1, (nuint)sizeof(float), &timeVal);
-
-                for (int p = 0; p < 16; p++)
-                {
-                    OpenClNative.clEnqueueNDRangeKernel(s_queue, s_kernel, 1, null, &gws, &lws, 0, null, null);
-                    s_totalDispatches++;
-                }
-                OpenClNative.clFlush(s_queue);
-                OpenClNative.clFinish(s_queue);
+                int result = OpenClNative.clSetKernelArg(s_kernel, 1, sizeof(float), &timeVal);
+                if (result == 0) result = OpenClNative.clEnqueueNDRangeKernel(s_queue, s_kernel, 1, null, &gws, &lws, 0, null, null);
+                if (result == 0) result = OpenClNative.clFinish(s_queue);
+                if (result != 0) { workerError = result; return; }
+                s_totalDispatches++;
             }
         })
         {
@@ -259,11 +270,12 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
                     }
                 };
             }
+            if (initialDuration > 0) StartBenchmark();
         };
 
         window.Update += (delta) =>
         {
-            if (hostCt.IsCancellationRequested)
+            if (hostCt.IsCancellationRequested || Volatile.Read(ref workerError) != 0)
             {
                 window.Close();
                 return;
@@ -272,6 +284,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
             if (s_isBenchmarking && s_targetDurationSec > 0 && s_benchTimer.Elapsed.TotalSeconds >= s_targetDurationSec)
             {
                 StopBenchmark();
+                if (initialDuration > 0) window.Close();
                 Console.WriteLine($"[Benchmark] Target {s_targetDurationSec}s completed. Stopped.");
             }
         };
@@ -328,7 +341,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         window.Closing += () =>
         {
             computeCts.Cancel();
-            computeThread.Join(500);
+            computeThread.Join();
 
             if (gl != null)
             {
@@ -358,6 +371,8 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         };
 
         window.Run();
+        Check(workerError, "OpenCL execution");
+        Console.WriteLine($"[OpenCL] {s_totalDispatches} completed dispatches.");
     }
 
     private static (nint Platform, nint Device, string DevName, string PlatformName, int Index) SelectOpenClDevice(string? gpuArg, int fallbackIndex, bool isRusticl)
@@ -496,6 +511,55 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         return Marshal.PtrToStringUTF8((nint)buffer) ?? Marshal.PtrToStringAnsi((nint)buffer) ?? "";
     }
 
+    private static void RunWorkload(CancellationToken ct, int duration, nint device, string id)
+    {
+        var test = ComputeWorkload.Parse(id);
+        int error = 0;
+        nint buffer = OpenClNative.clCreateBuffer(s_context, OpenClNative.CL_MEM_READ_WRITE,
+            (nuint)(test?.Bytes ?? 2 * Bytes), null, &error);
+        Check(error, "clCreateBuffer");
+        nint program = 0, kernel = 0;
+        try
+        {
+            if (id == "mem_bw")
+            {
+                MemoryCopyBenchmark.Run(ct, duration, () =>
+                {
+                    Check(OpenClNative.clEnqueueCopyBuffer(s_queue, buffer, buffer, 0, Bytes, Bytes, 0, null, null), "clEnqueueCopyBuffer");
+                    Check(OpenClNative.clFinish(s_queue), "clFinish");
+                });
+                return;
+            }
+            if (test == null) throw new NotSupportedException(id);
+            program = BuildClProgram(s_context, device, ComputeWorkload.OpenClSource);
+            string? last = null;
+            test.Run(ct, duration, (name, groups, size, seed) =>
+            {
+                if (name != last)
+                {
+                    if (kernel != 0) OpenClNative.clReleaseKernel(kernel);
+                    int status = 0;
+                    fixed (byte* symbol = System.Text.Encoding.UTF8.GetBytes(name + '\0'))
+                        kernel = OpenClNative.clCreateKernel(program, symbol, &status);
+                    Check(status, name);
+                    nint arg = buffer;
+                    Check(OpenClNative.clSetKernelArg(kernel, 0, (nuint)sizeof(nint), &arg), "clSetKernelArg");
+                    last = name;
+                }
+                Check(OpenClNative.clSetKernelArg(kernel, 1, sizeof(uint), &seed), "clSetKernelArg");
+                nuint global = groups * size, local = size;
+                Check(OpenClNative.clEnqueueNDRangeKernel(s_queue, kernel, 1, null, &global, &local, 0, null, null), name);
+                Check(OpenClNative.clFinish(s_queue), "clFinish");
+            });
+        }
+        finally
+        {
+            if (kernel != 0) OpenClNative.clReleaseKernel(kernel);
+            if (program != 0) OpenClNative.clReleaseProgram(program);
+            OpenClNative.clReleaseMemObject(buffer);
+        }
+    }
+
     private static nint BuildClProgram(nint context, nint device, string source)
     {
         int err = 0;
@@ -519,6 +583,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
                 Console.ForegroundColor = ConsoleColor.Red;
                 Console.WriteLine($"[OpenCLEngine] OpenCL C Build Log:\n{log}");
                 Console.ResetColor();
+                OpenClNative.clReleaseProgram(program);
                 throw new InvalidOperationException($"OpenCL Kernel Build Error ({buildRes})");
             }
         }

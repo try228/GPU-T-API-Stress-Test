@@ -52,9 +52,9 @@ struct alignas(OPTIX_SBT_RECORD_ALIGNMENT) SbtRecord {
     char header[OPTIX_SBT_RECORD_HEADER_SIZE];
 };
 
-int main(int argc, char** argv)
+extern "C" int gput_run(int argc, char** argv)
 {
-    const auto shader = std::filesystem::canonical("/proc/self/exe").parent_path() / "gput-optix.ptx";
+    const auto shader = std::filesystem::path(argv[0]).parent_path() / "gput-optix.ptx";
     return worker_main(argc, argv, [&](const char* selector, int duration) {
         Session s;
         CU(cuInit(0));

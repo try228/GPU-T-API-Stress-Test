@@ -2,6 +2,7 @@
 #include <hip/hip_runtime_api.h>
 #include <hiprt/hiprt.h>
 #include <string_view>
+#include <filesystem>
 
 static void hip_check(hipError_t result, const char* call)
 {
@@ -52,9 +53,9 @@ extern "C" __global__ void trace(hiprtGeometry geometry, unsigned* output, unsig
 }
 )";
 
-int main(int argc, char** argv)
+extern "C" int gput_run(int argc, char** argv)
 {
-    return worker_main(argc, argv, [](const char* selector, int duration) {
+    return worker_main(argc, argv, [argv](const char* selector, int duration) {
         const int ordinal = std::stoi(selector);
         HIP(hipInit(0));
         HIP(hipSetDevice(ordinal));
@@ -92,7 +93,10 @@ int main(int argc, char** argv)
         HIP(hipDeviceSynchronize());
 
         const char* entry = "trace";
-        const char* compilerOptions[] = {"-I" GPUT_HIPRT_INCLUDE};
+        auto headers = std::filesystem::path(argv[0]).parent_path() / "rocm/include";
+        if (!std::filesystem::exists(headers / "hiprt/hiprt_device.h")) headers = GPUT_HIPRT_INCLUDE;
+        std::string include = "-I" + headers.string();
+        const char* compilerOptions[] = {include.c_str()};
         hiprtApiFunction trace{};
         RT(hiprtBuildTraceKernels(session.rt, 1, &entry, Kernel, "trace.hip", 0, nullptr, nullptr,
             1, compilerOptions, 0, 0, nullptr, &trace, nullptr, false));

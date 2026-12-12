@@ -99,6 +99,7 @@ public static unsafe partial class DX12Runner
             catch (InvalidOperationException ex)
             {
                 raster.Dispose();
+                initializationError = ex.Message;
                 Console.Error.WriteLine($"[DX12] {id} unavailable. {ex.Message}");
                 return null;
             }

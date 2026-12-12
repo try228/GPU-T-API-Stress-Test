@@ -89,7 +89,7 @@ public static unsafe partial class DX11Runner
         DXGI_SWAP_CHAIN_DESC* pSwapChainDesc, nint* ppSwapChain,
         nint* ppDevice, void* pFeatureLevel, nint* ppImmediateContext);
 
-    public static void Run(int durationSec)
+    public static void Run(int durationSec, string? workload)
     {
         foreach (var library in new[] { "d3d11.dll", "dxgi.dll" })
         {
@@ -133,9 +133,11 @@ public static unsafe partial class DX11Runner
         nint* devVtbl = *(nint**)device;
         List<IDx11Workload> workloads = [];
         foreach (string id in new[] { "alu_fp32", "alu_fp64", "alu_int32", "mem_bw", "mem_lat" })
-            if (DX11ComputeWorkload.TryCreate(device, id) is { } compute) workloads.Add(compute);
+            if ((workload == null || workload == id) && DX11ComputeWorkload.TryCreate(device, id) is { } compute) workloads.Add(compute);
         foreach (string id in new[] { "rop_rgba8", "rop_rgba16f", "rop_rgba32f", "rop_blend", "rop_mrt2", "rop_mrt4", "rop_mrt8" })
-            if (DX11GraphicsWorkload.TryCreate(device, context, id) is { } graphics) workloads.Add(graphics);
+            if (workload == null && DX11RasterWorkload.TryCreate(device, id) is { } graphics) workloads.Add(graphics);
+        if (workload != null && workloads.Count == 0 && DX11RasterWorkload.TryCreate(device, workload) is { } selected)
+            workloads.Add(selected);
         if (workloads.Count == 0)
             throw new InvalidOperationException("No DX11 workloads could be initialized.");
         delegate* unmanaged[Stdcall]<nint, in Guid, nint*, int> queryInterface =
@@ -260,6 +262,7 @@ public static unsafe partial class DX11Runner
         {
             if (isBenchmarking && targetDuration > 0 && benchTimer.Elapsed.TotalSeconds >= targetDuration)
             {
+                if (durationSec > 0) break;
                 isBenchmarking = false;
             }
 
@@ -297,9 +300,7 @@ public static unsafe partial class DX11Runner
 
             if (isBenchmarking && workloads.Count != 0)
             {
-                int draws = 0;
-                foreach (IDx11Workload item in workloads) { item.Run(context, 16); draws += 16; }
-                totalFrames += (ulong)draws;
+                foreach (IDx11Workload item in workloads) item.Run(context, 1);
             }
             int presentRes = present(swapChain, 0, 0);
             if (presentRes < 0)

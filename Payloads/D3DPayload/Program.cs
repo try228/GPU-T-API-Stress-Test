@@ -46,16 +46,16 @@ public static unsafe partial class Program
             switch (targetApi)
             {
                 case "dx9":
-                    DX9Runner.Run(duration);
+                    DX9Runner.Run(duration, workload);
                     break;
                 case "dx11":
-                    DX11Runner.Run(duration);
+                    DX11Runner.Run(duration, workload);
                     break;
                 case "dx12":
                     DX12Runner.Run(duration, workload);
                     break;
                 default:
-                    DX11Runner.Run(duration);
+                    DX11Runner.Run(duration, workload);
                     break;
             }
             return 0;
@@ -73,6 +73,14 @@ public static unsafe partial class Program
         }
     }
 
+    internal static void Report(string message)
+    {
+        Console.WriteLine(message);
+        string? reportPath = Environment.GetEnvironmentVariable("GPUT_RESULT_PATH");
+        if (!string.IsNullOrEmpty(reportPath))
+            File.AppendAllText(reportPath, message + Environment.NewLine);
+    }
+
     private static void LogAndShowError(string message)
     {
         Console.ForegroundColor = ConsoleColor.Red;
@@ -82,11 +90,10 @@ public static unsafe partial class Program
         try
         {
             File.WriteAllText("d3d_payload_crash.log", message);
-            string desktopLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "d3d_payload_crash.log");
-            File.WriteAllText(desktopLog, message);
         }
         catch { }
 
+        if (Environment.GetEnvironmentVariable("GPUT_CLI") == "1") return;
         // Display topmost message box for immediate visual diagnostic
         MessageBox(nint.Zero, message, "Direct3D Payload Exception", 0x00000010 /* MB_ICONERROR */ | 0x00040000 /* MB_TOPMOST */);
     }

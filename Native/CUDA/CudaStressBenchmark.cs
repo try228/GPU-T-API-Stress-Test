@@ -1,3 +1,5 @@
+using GPU_T.StressTest.Native.Compute;
+using static GPU_T.StressTest.Core.MemoryCopyBenchmark;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Silk.NET.Input;
@@ -44,7 +46,7 @@ public sealed unsafe class CudaStressBenchmark
     /// <summary>
     /// Executes the CUDA Driver stress benchmark on the requested GPU device.
     /// </summary>
-    public static void Run(CancellationToken hostCt, int initialDuration = 0, int selectedGpuIndex = 0, GpuDeviceDescriptor? targetGpu = null)
+    public static void Run(CancellationToken hostCt, int initialDuration = 0, int selectedGpuIndex = 0, string? workload = null, GpuDeviceDescriptor? targetGpu = null)
     {
         GlfwWindowing.RegisterPlatform();
         GlfwInput.RegisterPlatform();
@@ -109,10 +111,22 @@ public sealed unsafe class CudaStressBenchmark
         Console.WriteLine($"[CUDAEngine] Compute Device:  [{targetOrdinal}] {devName}\n");
         Console.ResetColor();
 
+        if (workload == "rt_pipe")
+        {
+            NativeGpuWorker.Run("gput-optix", targetOrdinal.ToString(), initialDuration, hostCt);
+            return;
+        }
+
         // 2. Create Context on target GPU and allocate VRAM
         nint ctx;
         int ctxRes = CudaNative.cuCtxCreate(&ctx, 0, devHandle);
         if (ctxRes != CudaNative.CUDA_SUCCESS) throw new InvalidOperationException($"cuCtxCreate failed with code: {ctxRes}");
+        if (workload != null)
+        {
+            try { RunWorkload(hostCt, initialDuration, workload); }
+            finally { CudaNative.cuCtxDestroy(ctx); }
+            return;
+        }
         s_context = ctx;
 
         nint dptr;
@@ -133,8 +147,12 @@ public sealed unsafe class CudaStressBenchmark
 
         // 3. Dedicated compute thread (CA2014 fixed: kernelArgs allocated outside while loop)
         using var computeCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt);
+        int workerError = 0;
         var computeThread = new Thread(() =>
         {
+            // CUDA contexts are current per host thread.
+            workerError = CudaNative.cuCtxSetCurrent(s_context);
+            if (workerError != 0) return;
             float timeVal = 0f;
             void** kernelArgs = stackalloc void*[2];
 
@@ -155,17 +173,19 @@ public sealed unsafe class CudaStressBenchmark
 
                 for (int p = 0; p < 16; p++)
                 {
-                    CudaNative.cuLaunchKernel(
+                    int result = CudaNative.cuLaunchKernel(
                         s_function,
                         GridDimX, 1, 1,
                         BlockDimX, 1, 1,
                         0, nint.Zero,
                         kernelArgs, null);
 
-                    s_totalDispatches++;
+                    if (result != 0) { workerError = result; return; }
                 }
 
-                CudaNative.cuCtxSynchronize();
+                int sync = CudaNative.cuCtxSynchronize();
+                if (sync != 0) { workerError = sync; return; }
+                s_totalDispatches += 16;
             }
         })
         {
@@ -287,15 +307,17 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
                     }
                 };
             }
+            if (initialDuration > 0) StartBenchmark();
         };
 
         window.Update += (delta) =>
         {
-            if (hostCt.IsCancellationRequested) window.Close();
+            if (hostCt.IsCancellationRequested || Volatile.Read(ref workerError) != 0) window.Close();
 
             if (s_isBenchmarking && s_targetDurationSec > 0 && s_benchTimer.Elapsed.TotalSeconds >= s_targetDurationSec)
             {
                 StopBenchmark();
+                if (initialDuration > 0) window.Close();
                 Console.WriteLine($"[Benchmark] Target {s_targetDurationSec}s completed. Stopped.");
             }
         };
@@ -346,7 +368,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         window.Closing += () =>
         {
             computeCts.Cancel();
-            computeThread.Join(500);
+            computeThread.Join();
 
             if (gl != null)
             {
@@ -373,6 +395,8 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         };
 
         window.Run();
+        if (workerError != 0) throw new InvalidOperationException($"CUDA execution failed: {workerError}");
+        Console.WriteLine($"[CUDA] {s_totalDispatches} completed dispatches.");
     }
 
     private static int MatchCudaDevice(List<(int Ordinal, string Name)> devices, GpuDeviceDescriptor? targetGpu, int selectedIndex)
@@ -417,6 +441,51 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
             throw new InvalidOperationException($"cuModuleLoadData failed with code ({res})");
 
         return module;
+    }
+
+    private static void RunWorkload(CancellationToken ct, int duration, string id)
+    {
+        bool matrix = id == "mat_fp16";
+        var test = matrix ? ComputeWorkload.HardwareMatrix : ComputeWorkload.Parse(id);
+        nint buffer = 0, module = 0;
+        Check(CudaNative.cuMemAlloc(&buffer, (nuint)(test?.Bytes ?? 2 * Bytes)), "cuMemAlloc");
+        try
+        {
+            nint storage = buffer;
+            if (id == "mem_bw")
+            {
+                MemoryCopyBenchmark.Run(ct, duration, () =>
+                {
+                    Check(CudaNative.cuMemcpyDtoD(storage + Bytes, storage, Bytes), "cuMemcpyDtoD");
+                    Check(CudaNative.cuCtxSynchronize(), "cuCtxSynchronize");
+                });
+                return;
+            }
+            if (test == null) throw new NotSupportedException(id);
+            module = LoadPtxModule(ComputeWorkload.CudaSource(matrix));
+            nint kernel = 0;
+            string? last = null;
+            test.Run(ct, duration, (name, groups, size, seed) =>
+            {
+                if (last != name)
+                {
+                    nint function = 0;
+                    fixed (byte* symbol = System.Text.Encoding.UTF8.GetBytes(name + '\0'))
+                        Check(CudaNative.cuModuleGetFunction(&function, module, symbol), name);
+                    kernel = function;
+                    last = name;
+                }
+                nint ptr = storage;
+                void** args = stackalloc void*[2] { &ptr, &seed };
+                Check(CudaNative.cuLaunchKernel(kernel, groups, 1, 1, size, 1, 1, 0, 0, args, null), name);
+                Check(CudaNative.cuCtxSynchronize(), "cuCtxSynchronize");
+            });
+        }
+        finally
+        {
+            if (module != 0) CudaNative.cuModuleUnload(module);
+            CudaNative.cuMemFree(buffer);
+        }
     }
 
     private static string GetStressPtxSource() => @"

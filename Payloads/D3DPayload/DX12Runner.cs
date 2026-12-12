@@ -150,16 +150,31 @@ public static unsafe partial class DX12Runner
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool CloseHandle(nint hObject);
 
+    private static string? initializationError;
+
     public static void Run(int durationSec, string? workload = null)
     {
-        nint hwnd = Win32Window.Create("GPU-T Direct3D 12 Stress Test", PixelUiEngine.BaseWidth, PixelUiEngine.BaseHeight);
-
         Guid id3d12DeviceGuid = new("189819f1-1db6-4b57-be54-1821339b85f7");
         nint device = nint.Zero;
         int res = D3D12CreateDevice(nint.Zero, 0xb000, in id3d12DeviceGuid, &device);
         if (res < 0 || device == nint.Zero)
             throw new InvalidOperationException($"D3D12CreateDevice failed: 0x{res:X8}");
 
+        if (workload == "vid_dec_h264")
+        {
+            initializationError = null;
+            using var video = VideoWorkload.Create(device, workload)
+                ?? throw new NotSupportedException(initializationError ?? "DX12 H.264 decode is unavailable.");
+            var timer = Stopwatch.StartNew();
+            long frames = 0;
+            do { frames += video.RecordAndSubmit(); }
+            while (durationSec == 0 || timer.Elapsed.TotalSeconds < durationSec);
+            Program.Report($"[DX12] H.264 1920x1088: {frames} decoded frames in {timer.Elapsed.TotalSeconds:F2}s ({frames / timer.Elapsed.TotalSeconds:F1} FPS).");
+            D3DShaderCompiler.Release(device);
+            return;
+        }
+
+        nint hwnd = Win32Window.Create("GPU-T Direct3D 12 Stress Test", PixelUiEngine.BaseWidth, PixelUiEngine.BaseHeight);
         nint* devVtbl = *(nint**)device;
 
         delegate* unmanaged[Stdcall]<nint, D3D12_COMMAND_QUEUE_DESC*, in Guid, nint*, int> createCommandQueue =
@@ -377,6 +392,7 @@ public static unsafe partial class DX12Runner
             }
         }
 
+        initializationError = null;
         nint initializer = CreatePipeline("init_buffer");
         foreach (var item in testRegistry.Items)
         {
@@ -415,7 +431,7 @@ public static unsafe partial class DX12Runner
         }
         if (workload != null && !pipelines.ContainsKey(workload) && !rasterWorkloads.ContainsKey(workload) &&
             !tmuWorkloads.ContainsKey(workload) && !rtWorkloads.ContainsKey(workload) && !videoWorkloads.ContainsKey(workload))
-            throw new NotSupportedException($"Direct3D 12 workload '{workload}' could not be initialized on this device.");
+            throw new NotSupportedException($"Direct3D 12 workload '{workload}' could not be initialized on this device. {initializationError}");
         if (pipelines.Count == 0 && rasterWorkloads.Count == 0 && tmuWorkloads.Count == 0 && rtWorkloads.Count == 0 && videoWorkloads.Count == 0)
             throw new InvalidOperationException("No supported Direct3D 12 workload could be initialized.");
         if (fence == 0 || fenceEvent == 0)
@@ -500,9 +516,9 @@ public static unsafe partial class DX12Runner
         {
             if (isBenchmarking && targetDuration > 0 && benchTimer.Elapsed.TotalSeconds >= targetDuration)
             {
-                if (workload != null)
+                if (durationSec > 0)
                 {
-                    Console.WriteLine($"[DX12] {workload}: {totalOperations} {(rasterWorkloads.ContainsKey(workload) ? "completed draws" : "completed dispatches")} in {benchTimer.Elapsed.TotalSeconds:F2}s.");
+                    Console.WriteLine($"[DX12] {workload ?? "default"}: {totalOperations} completed operations in {benchTimer.Elapsed.TotalSeconds:F2}s.");
                     break;
                 }
                 isBenchmarking = false;

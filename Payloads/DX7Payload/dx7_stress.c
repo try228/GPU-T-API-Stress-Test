@@ -47,9 +47,23 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
 int main(int argc, char **argv)
 {
     unsigned long duration = 0;
-    for (int i = 1; i + 1 < argc; ++i)
-        if (strcmp(argv[i], "--duration") == 0)
+    BOOL selected_workload = FALSE;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (strcmp(argv[i], "--duration") == 0) {
             duration = strtoul(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--workload") == 0) {
+            const char *id = argv[++i];
+            selected_workload = TRUE;
+            if (strcmp(id, "rop_rgba8") == 0) workload = Fill;
+            else if (strcmp(id, "rop_blend") == 0) workload = Blend;
+            else if (strcmp(id, "tmu_bdt") == 0) workload = Texture;
+            else if (strcmp(id, "ds_earlyz") == 0) workload = EarlyZ;
+            else {
+                fprintf(stderr, "[DX7] Unknown workload: %s\n", id);
+                return 1;
+            }
+        }
+    }
 
     int status = 1;
     IDirectDraw7 *dd = NULL;
@@ -106,6 +120,10 @@ int main(int argc, char **argv)
     zdesc.ddpfPixelFormat.dwZBitMask = 0xffff;
     depth_ready = SUCCEEDED(IDirectDraw7_CreateSurface(dd, &zdesc, &depth, NULL)) &&
         SUCCEEDED(IDirectDrawSurface7_AddAttachedSurface(target, depth));
+    if (selected_workload && workload == EarlyZ && !depth_ready) {
+        fprintf(stderr, "[DX7] Could not create a depth buffer.\n");
+        goto cleanup;
+    }
     HRESULT device_result = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DHALDevice, target, &device);
     if (FAILED(device_result)) {
         fprintf(stderr, "[DX7] Direct3D7 HAL device unavailable (0x%08lx).\n", (unsigned long)device_result);
@@ -155,6 +173,8 @@ int main(int argc, char **argv)
 
     ULONGLONG start = GetTickCount64(), sample = start;
     unsigned frames = 0;
+    printf("[DX7] Selected %s\n", names[workload]);
+    fflush(stdout);
     enum Workload active = (enum Workload)-1;
     puts("[DX7] 1: Color fill | 2: Alpha blend | 3: Bilinear filtering | Esc: Quit");
     if (depth_ready) puts("[DX7] 4: Early-Z");

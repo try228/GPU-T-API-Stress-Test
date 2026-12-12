@@ -27,6 +27,12 @@ public static unsafe partial class CudaNative
     [LibraryImport(LibName, EntryPoint = "cuCtxCreate_v2")]
     public static partial int cuCtxCreate(nint* pctx, uint flags, int dev);
 
+    [LibraryImport(LibName)]
+    public static partial int cuCtxSetCurrent(nint ctx);
+
+    [LibraryImport(LibName, EntryPoint = "cuMemcpyDtoD_v2")]
+    public static partial int cuMemcpyDtoD(nint dst, nint src, nuint bytes);
+
     [LibraryImport(LibName, EntryPoint = "cuCtxDestroy_v2")]
     public static partial int cuCtxDestroy(nint ctx);
 

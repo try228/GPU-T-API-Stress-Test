@@ -1,3 +1,5 @@
+using GPU_T.StressTest.Native.Compute;
+using static GPU_T.StressTest.Core.MemoryCopyBenchmark;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Silk.NET.Input;
@@ -34,6 +36,7 @@ public sealed unsafe class RocmStressBenchmark
     private static int s_mouseY = 0;
 
     private static int s_activeGpuOrdinal = 0;
+    private static double s_dispatchRate;
     private static Process? s_workerProcess = null;
 
     /// <summary>
@@ -41,61 +44,82 @@ public sealed unsafe class RocmStressBenchmark
     /// </summary>
     public static void RunWorkerProcess(CancellationToken ct, int targetDeviceIndex = 0)
     {
-        int initRes = RocmNative.hipInit(0);
-        if (initRes != RocmNative.HIP_SUCCESS) return;
+        Check(RocmNative.hipInit(0), "hipInit");
+        Check(RocmNative.hipSetDevice(targetDeviceIndex), "hipSetDevice");
+        RunKernels(ct, 0, null);
+    }
 
-        int devCount = 0;
-        RocmNative.hipGetDeviceCount(&devCount);
-        if (devCount == 0 || targetDeviceIndex >= devCount) return;
-
-        RocmNative.hipSetDevice(targetDeviceIndex);
-
-        nint dptr;
-        int memRes = RocmNative.hipMalloc(&dptr, BufferSize);
-        if (memRes != RocmNative.HIP_SUCCESS) return;
-
-        nint module = CompileHipKernel(GetStressHipSource());
-        nint kernel;
-        fixed (byte* pKName = "rocm_stress_kernel"u8)
+    private static void RunKernels(CancellationToken ct, int duration, string? id)
+    {
+        bool matrix = id == "mat_fp16";
+        var test = matrix ? ComputeWorkload.HardwareMatrix : ComputeWorkload.Parse(id);
+        nuint bytes = id == "mem_bw" ? 2 * Bytes : test == null ? BufferSize : (nuint)test.Bytes;
+        nint buffer = 0, module = 0;
+        Check(RocmNative.hipMalloc(&buffer, bytes), "hipMalloc");
+        try
         {
-            RocmNative.hipModuleGetFunction(&kernel, module, pKName);
-        }
-
-        // CA2014 fixed: buffer allocated outside loop
-        float timeVal = 0f;
-        void** kernelArgs = stackalloc void*[2];
-
-        while (!ct.IsCancellationRequested)
-        {
-            timeVal += 0.05f;
-
-            nint bufPtr = dptr;
-            float t = timeVal;
-            kernelArgs[0] = &bufPtr;
-            kernelArgs[1] = &t;
-
-            for (int p = 0; p < 16; p++)
+            Check(RocmNative.hipMemset(buffer, 0, bytes), "hipMemset");
+            nint storage = buffer;
+            if (id == "mem_bw")
             {
-                RocmNative.hipModuleLaunchKernel(
-                    kernel,
-                    GridDimX, 1, 1,
-                    BlockDimX, 1, 1,
-                    0, nint.Zero,
-                    kernelArgs, null);
+                MemoryCopyBenchmark.Run(ct, duration, () =>
+                {
+                    Check(RocmNative.hipMemcpy(storage + Bytes, storage, Bytes, 3), "hipMemcpy");
+                    Check(RocmNative.hipDeviceSynchronize(), "hipDeviceSynchronize");
+                });
+                return;
             }
-
-            RocmNative.hipDeviceSynchronize();
+            module = CompileHipKernel(test == null ? GetStressHipSource() : ComputeWorkload.HipSource(matrix));
+            string? last = null;
+            nint kernel = 0;
+            void Dispatch(string name, uint groups, uint size, uint seed)
+            {
+                if (name != last)
+                {
+                    nint function = 0;
+                    fixed (byte* symbol = System.Text.Encoding.UTF8.GetBytes(name + '\0'))
+                        Check(RocmNative.hipModuleGetFunction(&function, module, symbol), name);
+                    kernel = function;
+                    last = name;
+                }
+                nint ptr = storage;
+                void** args = stackalloc void*[2] { &ptr, &seed };
+                Check(RocmNative.hipModuleLaunchKernel(kernel, groups, 1, 1, size, 1, 1, 0, 0, args, null), "hipModuleLaunchKernel");
+                Check(RocmNative.hipDeviceSynchronize(), "hipDeviceSynchronize");
+            }
+            if (test != null)
+            {
+                test.Run(ct, duration, Dispatch);
+                return;
+            }
+            var timer = Stopwatch.StartNew();
+            var sample = Stopwatch.StartNew();
+            long count = 0, previous = 0;
+            while (!ct.IsCancellationRequested && (duration == 0 || timer.Elapsed.TotalSeconds < duration))
+            {
+                Dispatch("rocm_stress_kernel", GridDimX, BlockDimX, BitConverter.SingleToUInt32Bits(++count * 0.05f));
+                if (sample.Elapsed.TotalSeconds >= 0.5)
+                {
+                    double rate = (count - previous) / sample.Elapsed.TotalSeconds;
+                    if (duration == 0) Console.WriteLine(rate);
+                    else Console.WriteLine($"[ROCm] {rate:F1} dispatches/s");
+                    previous = count;
+                    sample.Restart();
+                }
+            }
+            Console.WriteLine($"[ROCm] {count} completed dispatches in {timer.Elapsed.TotalSeconds:F2}s.");
         }
-
-        RocmNative.hipFree(dptr);
-        RocmNative.hipModuleUnload(module);
-        RocmNative.hipDeviceReset();
+        finally
+        {
+            if (module != 0) RocmNative.hipModuleUnload(module);
+            RocmNative.hipFree(buffer);
+        }
     }
 
     /// <summary>
     /// Runs the AMD ROCm UI frontend and manages the background compute worker lifecycle.
     /// </summary>
-    public static void Run(CancellationToken hostCt, int initialDuration = 0, int selectedGpuIndex = 0, GpuDeviceDescriptor? targetGpu = null)
+    public static void Run(CancellationToken hostCt, int initialDuration = 0, int selectedGpuIndex = 0, string? workload = null, GpuDeviceDescriptor? targetGpu = null)
     {
         GlfwWindowing.RegisterPlatform();
         GlfwInput.RegisterPlatform();
@@ -148,6 +172,18 @@ public sealed unsafe class RocmStressBenchmark
         Console.WriteLine($"\n[ROCmEngine] API Target:      AMD ROCm / HIP Runtime");
         Console.WriteLine($"[ROCmEngine] Compute Device:  [{targetOrdinal}] {devName}\n");
         Console.ResetColor();
+
+        if (workload == "rt_query")
+        {
+            NativeGpuWorker.Run("gput-hiprt", targetOrdinal.ToString(), initialDuration, hostCt);
+            return;
+        }
+        if (initialDuration > 0 || workload != null)
+        {
+            Check(RocmNative.hipSetDevice(targetOrdinal), "hipSetDevice");
+            RunKernels(hostCt, initialDuration, workload);
+            return;
+        }
 
         var winOptions = WindowOptions.Default;
         winOptions.Size = new Vector2D<int>(WinWidth, WinHeight);
@@ -263,6 +299,8 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         window.Update += (delta) =>
         {
             if (hostCt.IsCancellationRequested) window.Close();
+            if (s_isBenchmarking && s_workerProcess is { HasExited: true } failed)
+                throw new InvalidOperationException($"HIP worker exited unexpectedly ({failed.ExitCode}).");
 
             if (s_isBenchmarking && s_targetDurationSec > 0 && s_benchTimer.Elapsed.TotalSeconds >= s_targetDurationSec)
             {
@@ -278,7 +316,9 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
             if (s_isBenchmarking) animTime += 0.02f;
 
             double elapsed = s_isBenchmarking ? s_benchTimer.Elapsed.TotalSeconds : 0.0;
-            double tflops = s_isBenchmarking ? 34.5 : 0.0;
+            double rate = s_isBenchmarking ? Volatile.Read(ref s_dispatchRate) : 0;
+            // Each iteration contains eight explicit FP32 FMAs per thread.
+            double tflops = rate * GridDimX * BlockDimX * 256 * 8 * 2 / 1e12;
 
             fixed (uint* pUi = uiPixels)
             {
@@ -286,7 +326,7 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
                     pUi, WinWidth, WinHeight,
                     "AMD ROCm / HIP", devName, s_isBenchmarking, s_targetDurationSec,
                     s_customInputBuffer, s_isCustomFocused,
-                    elapsed, s_isBenchmarking ? 15400 : 0, tflops,
+                    elapsed, rate, tflops,
                     null,
                     ThemePalette.Rocm,
                     s_mouseX, s_mouseY, animTime);
@@ -365,21 +405,31 @@ void main() { FragColor = texture(uUiTexture, TexCoord); }";
         Marshal.FreeHGlobal((nint)pSrc);
         Marshal.FreeHGlobal((nint)pProgName);
 
-        if (createRes != RocmNative.HIPRTC_SUCCESS) return nint.Zero;
-
-        RocmNative.hiprtcCompileProgram(prog, 0, null);
-        nuint codeSize = 0;
-        RocmNative.hiprtcGetCodeSize(prog, &codeSize);
-        byte[] code = new byte[(int)codeSize];
-        fixed (byte* pCode = code)
+        Check(createRes, "hiprtcCreateProgram");
+        try
         {
-            RocmNative.hiprtcGetCode(prog, pCode);
-            RocmNative.hiprtcDestroyProgram(&prog);
-
-            nint module = nint.Zero;
-            RocmNative.hipModuleLoadData(&module, pCode);
-            return module;
+            int result = RocmNative.hiprtcCompileProgram(prog, 0, null);
+            if (result != 0)
+            {
+                nuint length = 0;
+                RocmNative.hiprtcGetProgramLogSize(prog, &length);
+                byte[] log = new byte[checked((int)length)];
+                fixed (byte* data = log)
+                    if (length > 0) RocmNative.hiprtcGetProgramLog(prog, data);
+                throw new InvalidOperationException($"HIPRTC compilation failed ({result}): {System.Text.Encoding.UTF8.GetString(log)}");
+            }
+            nuint codeSize = 0;
+            Check(RocmNative.hiprtcGetCodeSize(prog, &codeSize), "hiprtcGetCodeSize");
+            byte[] code = new byte[checked((int)codeSize)];
+            fixed (byte* data = code)
+            {
+                Check(RocmNative.hiprtcGetCode(prog, data), "hiprtcGetCode");
+                nint module = 0;
+                Check(RocmNative.hipModuleLoadData(&module, data), "hipModuleLoadData");
+                return module;
+            }
         }
+        finally { RocmNative.hiprtcDestroyProgram(&prog); }
     }
 
     private static string GetStressHipSource() => @"
@@ -485,7 +535,14 @@ extern ""C"" __global__ void rocm_stress_kernel(float4* data, float time) {
             psi.Environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existing) ? rocRoot : rocRoot + Path.PathSeparator + existing;
         }
 
-        s_workerProcess = Process.Start(psi);
+        psi.RedirectStandardOutput = true;
+        Volatile.Write(ref s_dispatchRate, 0);
+        s_workerProcess = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start HIP worker.");
+        s_workerProcess.OutputDataReceived += (_, e) =>
+        {
+            if (double.TryParse(e.Data, out double rate)) Volatile.Write(ref s_dispatchRate, rate);
+        };
+        s_workerProcess.BeginOutputReadLine();
         Console.WriteLine($"[UI] >> BENCHMARK STARTED (ROCm Worker Spawned on Ordinal {s_activeGpuOrdinal}) <<");
     }
 
@@ -502,8 +559,9 @@ extern ""C"" __global__ void rocm_stress_kernel(float4* data, float time) {
                 s_workerProcess.WaitForExit(100);
             }
             catch { }
-            s_workerProcess = null;
         }
+        s_workerProcess?.Dispose();
+        s_workerProcess = null;
 
         Console.WriteLine("[UI] >> BENCHMARK STOPPED (Worker Killed -> 0% Idle) <<");
     }

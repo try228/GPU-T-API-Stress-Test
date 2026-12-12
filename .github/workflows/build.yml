@@ -1,4 +1,4 @@
-name: Build GPU-T D3D Payload (Native AOT)
+name: Build GPU-T Linux release
 
 on:
   push:
@@ -10,39 +10,36 @@ on:
 jobs:
   build-linux-release:
     name: Build complete Linux release
-    runs-on: ubuntu-latest
+    needs: [build-d3d-payload, build-dx7-payload]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake gcc-mingw-w64-i686 patchelf wget gnupg2 glslang-tools spirv-tools
+        run: sudo apt-get update && sudo apt-get install -y cmake file binutils wget gnupg2 glslang-tools spirv-tools
       - name: Install ROCm HIP SDK & HIP RT
-        continue-on-error: true
         run: |
           wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/rocm.gpg
           echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/latest noble main" | sudo tee /etc/apt/sources.list.d/rocm.list
           sudo apt-get update
-          sudo apt-get install -y rocm-hip-sdk hiprt || true
+          sudo apt-get install -y rocm-hip-sdk
+          if apt-cache show hiprt >/dev/null 2>&1; then sudo apt-get install -y hiprt; fi
       - name: Install shader tools
         run: |
-          bash scripts/install_shader_tools.sh
-          SLANG_URL=$(curl -sSL https://api.github.com/repos/shader-slang/slang/releases/latest | grep -oE 'https://[^"]+linux-x86_64\.tar\.gz' | head -n1)
-          if [ -n "$SLANG_URL" ]; then
-            mkdir -p "$PWD/.tools/shader-slang"
-            curl -sSL "$SLANG_URL" | tar -xz -C "$PWD/.tools/shader-slang"
-          fi
+          SLANG_URL=$(curl -fsSL https://api.github.com/repos/shader-slang/slang/releases/latest |
+            jq -er 'first(.assets[].browser_download_url | select(endswith("linux-x86_64.tar.gz")))')
+          mkdir -p "$PWD/.tools/shader-slang"
+          curl -fsSL "$SLANG_URL" | tar -xz -C "$PWD/.tools/shader-slang"
           echo "$PWD/.tools/shader-slang/bin" >> "$GITHUB_PATH"
-          echo "$PWD/.tools/glslang/bin" >> "$GITHUB_PATH"
-          echo "$PWD/.tools/spirv-tools/bin" >> "$GITHUB_PATH"
       - name: Build sidecar
         run: dotnet publish -c Release -r linux-x64 -o ./publish
-      - name: Build Direct3D payloads
-        shell: bash
-        run: |
-          mkdir -p ./publish/payloads
-          i686-w64-mingw32-gcc -O2 Payloads/DX7Payload/dx7_stress.c -o ./publish/payloads/d3d7_stress.exe -lddraw -ldxguid -luser32
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-payload'
+          merge-multiple: true
+          path: ./publish/payloads
       - name: Build HIP RT worker (if ROCm SDK is present)
         run: |
           if [ -d /opt/rocm/lib/cmake/hip ] && [ -f /opt/rocm/include/hiprt/hiprt.h ]; then
@@ -50,15 +47,16 @@ jobs:
             cmake --build build-hiprt --target gput-hiprt -j
             cmake --install build-hiprt --component Unspecified
           fi
-      - name: Bundle available ROCm runtime
+      - name: Bundle HIP runtime and verify release archive
         run: |
-          if [ -d /opt/rocm/lib ] && command -v patchelf >/dev/null; then
-            bash scripts/bundle_rocm_runtime.sh ./publish
-          fi
+          bash scripts/bundle_rocm_runtime.sh ./publish
+          bash scripts/package_release.sh ./publish
+          bash scripts/smoke_release.sh ./artifacts/GPU-T.StressTest-linux-x64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: GPU-T.StressTest-linux-x64
-          path: ./publish/
+          path: ./artifacts/*.tar.gz*
+          if-no-files-found: error
 
   build-d3d-payload:
     name: Build Windows D3D Payload (Native AOT)
@@ -90,7 +88,7 @@ jobs:
 
       - name: Verify Slang Compiler
         run: |
-          slangc -v
+          slangc -version
 
       - name: Add Windows SDK DXC (dxcompiler.dll / dxil.dll) to PATH
         shell: pwsh

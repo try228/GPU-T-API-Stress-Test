@@ -12,10 +12,11 @@
     <AssemblyName>GPU-T.StressTest</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
     <StripSymbols>true</StripSymbols>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Payloads/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Payloads/**;tools/**;.tools/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Native/Compute/bench.cl;Native/Compute/matrix_hip.hip;Native/Compute/bench.ptx;Native/Compute/matrix_cuda.ptx" LogicalName="Compute.%(Filename)%(Extension)" />
     <Compile Remove="Payloads/**" />
     <None Remove="Payloads/**" />
     <Content Include="bin/$(Configuration)/net10.0/payloads/d3d_stress.exe" Condition="Exists('bin/$(Configuration)/net10.0/payloads/d3d_stress.exe')" CopyToPublishDirectory="PreserveNewest" Link="payloads/d3d_stress.exe" />
@@ -85,6 +86,11 @@
     <!-- Assemble raw SPIR-V assembly shaders with spirv-as -->
     <Exec Command="spirv-as --target-env spv1.3 &quot;%(SpvasmShader.Identity)&quot; -o &quot;$(SpvOutputDir)%(SpvasmShader.Filename).spv&quot;"
           Condition="'@(SpvasmShader)' != ''" />
+
+    <Exec Command="spirv-as --target-env opencl2.2 Native/Compute/compute_bench.spvasm -o &quot;$(IntermediateOutputPath)compute_bench.spv&quot;" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)compute_bench.spv" LogicalName="Compute.bench.spv" />
+    </ItemGroup>
 
     <!-- Gather all compiled .spv files from disk -->
     <ItemGroup>

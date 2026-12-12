@@ -67,6 +67,9 @@ public static unsafe partial class OpenClNative
     [LibraryImport(LibName, EntryPoint = "clFlush")]
     public static partial int clFlush(nint command_queue);
 
+    [LibraryImport(LibName)]
+    public static partial int clEnqueueCopyBuffer(nint queue, nint src, nint dst, nuint from, nuint to, nuint size, uint count, nint* waits, nint* result);
+
     [LibraryImport(LibName, EntryPoint = "clFinish")]
     public static partial int clFinish(nint command_queue);
 

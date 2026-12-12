@@ -24,9 +24,10 @@ public static class DirectXRunner
         GpuDeviceDescriptor? targetGpu,
         int durationSec,
         CancellationToken ct,
-        bool useNativePayload = false)
+        bool useNativePayload = false,
+        string? workload = null)
     {
-        string targetExe = useNativePayload ? NativePayload : ManagedPayload;
+        string targetExe = apiIdentifier == "dx7" ? "d3d7_stress.exe" : useNativePayload ? NativePayload : ManagedPayload;
         string payloadPath = Path.Combine(AppContext.BaseDirectory, targetExe);
 
         if (!File.Exists(payloadPath))
@@ -54,7 +55,7 @@ public static class DirectXRunner
         Console.ForegroundColor = ConsoleColor.Green;
         Console.WriteLine($"\n[DirectXRunner] Runtime:           [{runtime.Type}] {runtime.Name}");
         Console.WriteLine($"[DirectXRunner] Direct3D API:      {apiIdentifier.ToUpperInvariant()} ({layer})");
-        Console.WriteLine($"[DirectXRunner] Payload Engine:    {Path.GetFileName(payloadPath)} {(useNativePayload ? "[EXPERIMENTAL NATIVE C]" : "[MANAGED .NET]")}");
+        Console.WriteLine($"[DirectXRunner] Payload:           {Path.GetFileName(payloadPath)}");
         if (targetGpu != null)
         {
             Console.WriteLine($"[DirectXRunner] Target GPU Filter: [{targetGpu.Index}] {targetGpu.Name}");
@@ -74,7 +75,7 @@ public static class DirectXRunner
         if (runtime.Type == RuntimeType.Proton)
         {
             string userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string compatData = Path.Combine(Path.GetTempPath(), "gput_proton_prefix");
+            string compatData = Path.Combine(userHome, ".local", "share", "GPU-T", "proton");
             Directory.CreateDirectory(compatData);
 
             psi.Environment["STEAM_COMPAT_DATA_PATH"] = compatData;
@@ -92,8 +93,22 @@ public static class DirectXRunner
             psi.ArgumentList.Add(durationSec.ToString());
         }
 
+        psi.Environment["GPUT_CLI"] = "1";
+        if (workload != null)
+        {
+            psi.ArgumentList.Add("--workload");
+            psi.ArgumentList.Add(workload);
+        }
         ApplyLayerEnvironment(psi, layer, targetGpu);
+        if (apiIdentifier == "dx7" && layer == D3DTranslationLayer.Dxvk && D7vkProton.GetEnableFlag(runtime) is string flag)
+        {
+            D7vkProton.Configure(psi, flag);
+            psi.Environment.TryAdd("DXVK_CONFIG", "dxvk.enablePresentWait = False");
+        }
 
+        string reportFile = $"gput-result-{Guid.NewGuid():N}.log";
+        if (apiIdentifier != "dx7") psi.Environment["GPUT_RESULT_PATH"] = reportFile;
+        var launchTime = DateTime.UtcNow;
         using var process = Process.Start(psi);
         if (process == null)
         {
@@ -104,23 +119,33 @@ public static class DirectXRunner
 
         while (!process.WaitForExit(100))
         {
-            if (ct.IsCancellationRequested || (durationSec > 0 && timer.Elapsed.TotalSeconds >= durationSec))
+            if (ct.IsCancellationRequested || (durationSec > 0 && timer.Elapsed.TotalSeconds >= durationSec + 90.0))
             {
                 Console.WriteLine("\n[DirectXRunner] Stopping Direct3D workload process tree...");
                 try
                 {
                     process.Kill(entireProcessTree: true);
                 }
-                catch { }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                if (!ct.IsCancellationRequested)
+                    throw new TimeoutException("Direct3D payload exceeded the startup and execution timeout.");
                 break;
             }
         }
 
         if (!ct.IsCancellationRequested && process.ExitCode != 0)
         {
+            const string log = "d3d_payload_crash.log";
+            if (apiIdentifier != "dx7" && File.Exists(log) && File.GetLastWriteTimeUtc(log) >= launchTime)
+                Console.Error.WriteLine(File.ReadLines(log).FirstOrDefault(line => line.StartsWith("Message:")));
             throw new InvalidOperationException($"Direct3D payload process failed with exit code: {process.ExitCode}");
         }
 
+        if (File.Exists(reportFile))
+        {
+            try { Console.Write(File.ReadAllText(reportFile)); }
+            finally { File.Delete(reportFile); }
+        }
         Console.WriteLine("[DirectXRunner] Direct3D execution completed successfully.");
     }
 

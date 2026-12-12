@@ -39,7 +39,10 @@ public sealed unsafe class OpenGlStressBenchmark
     /// <param name="isGles">True if targeting OpenGL ES 3.0.</param>
     /// <param name="isZink">True if executing over Mesa Zink Gallium translation.</param>
     /// <param name="selectedGpuIndex">Target physical GPU index.</param>
-    public static void Run(CancellationToken hostCt, int initialDuration = 0, bool isGles = false, bool isZink = false, int selectedGpuIndex = 0)
+    internal static bool Supports(string? id) =>
+        id is "rop_rgba8" or "rop_blend" or "mem_bw" || OpenGlRasterTargets.Supports(id);
+
+    public static void Run(CancellationToken hostCt, int initialDuration = 0, bool isGles = false, bool isZink = false, int selectedGpuIndex = 0, string? workload = null)
     {
         GlfwWindowing.RegisterPlatform();
         GlfwInput.RegisterPlatform();
@@ -82,6 +85,12 @@ public sealed unsafe class OpenGlStressBenchmark
         Console.WriteLine($"[OpenGLEngine] GL_VERSION:     {version}");
         Console.ResetColor();
 
+        if (workload == "mem_bw")
+        {
+            RunCopies(gl, hostCt, initialDuration);
+            return;
+        }
+
         // 3. Configure GL State
         gl.Disable(EnableCap.DepthTest);
         gl.Disable(EnableCap.CullFace);
@@ -91,6 +100,21 @@ public sealed unsafe class OpenGlStressBenchmark
         string vsSource = isGles ? GetGlesVertexShader() : GetDesktopVertexShader();
         string fsUiSource = isGles ? GetGlesUiFragmentShader() : GetDesktopUiFragmentShader();
         string fsStressSource = isGles ? GetGlesStressFragmentShader() : GetDesktopStressFragmentShader();
+
+        using var targets = OpenGlRasterTargets.Supports(workload)
+            ? new OpenGlRasterTargets(gl, workload!, (uint)WinWidth, (uint)WinHeight) : null;
+        if (workload != null)
+        {
+            int colors = OpenGlRasterTargets.ColorCount(workload);
+            string shaderVersion = isGles ? "#version 300 es\nprecision highp float;\n" : "#version 330 core\n";
+            fsStressSource = shaderVersion + "uniform float uTime;\n";
+            for (int i = 0; i < colors; i++)
+                fsStressSource += $"layout(location={i}) out vec4 target{i};\n";
+            fsStressSource += "void main() {\n";
+            for (int i = 0; i < colors; i++)
+                fsStressSource += $"target{i} = vec4(fract(gl_FragCoord.xy * 0.001 + uTime), {i}.0 / 8.0, 0.5);\n";
+            fsStressSource += "}\n";
+        }
 
         uint uiProgram = CreateProgram(gl, vsSource, fsUiSource);
         uint stressProgram = CreateProgram(gl, vsSource, fsStressSource);
@@ -189,12 +213,14 @@ public sealed unsafe class OpenGlStressBenchmark
         // 8. Event and Render Loop
         var perfSw = Stopwatch.StartNew();
         ulong lastFrames = 0;
+        long draws = 0;
         float animTime = 0f;
 
         gl.Viewport(0, 0, (uint)WinWidth, (uint)WinHeight);
         gl.Clear(ClearBufferMask.ColorBufferBit);
         window.SwapBuffers();
 
+        if (initialDuration > 0 || workload != null) StartBenchmark();
         while (!window.IsClosing && !hostCt.IsCancellationRequested)
         {
             window.DoEvents();
@@ -202,6 +228,7 @@ public sealed unsafe class OpenGlStressBenchmark
             if (s_isBenchmarking && s_targetDurationSec > 0 && s_benchTimer.Elapsed.TotalSeconds >= s_targetDurationSec)
             {
                 StopBenchmark();
+                if (initialDuration > 0) break;
                 Console.WriteLine($"[Benchmark] Target {s_targetDurationSec}s completed. Stopped.");
             }
 
@@ -235,6 +262,12 @@ public sealed unsafe class OpenGlStressBenchmark
 
             if (s_isBenchmarking)
             {
+                targets?.Begin();
+                if (workload == "rop_blend")
+                {
+                    gl.Enable(EnableCap.Blend);
+                    gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                }
                 gl.UseProgram(stressProgram);
                 gl.Uniform1(locStressTime, animTime);
                 gl.BindVertexArray(vao);
@@ -242,7 +275,12 @@ public sealed unsafe class OpenGlStressBenchmark
                 for (int p = 0; p < 32; p++)
                 {
                     gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
+                    targets?.ResolvePass();
+                    draws++;
                 }
+                targets?.End();
+                if (workload == "rop_blend") gl.Disable(EnableCap.Blend);
+                if (workload != null) gl.Finish();
             }
 
             gl.UseProgram(uiProgram);
@@ -275,7 +313,38 @@ public sealed unsafe class OpenGlStressBenchmark
         gl.DeleteProgram(uiProgram);
         gl.DeleteProgram(stressProgram);
 
+        if (workload != null)
+        {
+            var error = gl.GetError();
+            if (error != GLEnum.NoError) throw new InvalidOperationException($"OpenGL workload failed: {error}.");
+            Console.WriteLine($"[OpenGL] {workload}: {draws} completed draws.");
+        }
         Console.WriteLine($"[OpenGLEngine] {apiTitle} context released cleanly. Exit 0.");
+    }
+
+    private static void RunCopies(GL gl, CancellationToken ct, int duration)
+    {
+        const int bytes = Core.MemoryCopyBenchmark.Bytes;
+        uint source = gl.GenBuffer(), destination = gl.GenBuffer();
+        try
+        {
+            gl.BindBuffer(BufferTargetARB.CopyReadBuffer, source);
+            gl.BufferData(BufferTargetARB.CopyReadBuffer, bytes, null, BufferUsageARB.StaticCopy);
+            gl.BindBuffer(BufferTargetARB.CopyWriteBuffer, destination);
+            gl.BufferData(BufferTargetARB.CopyWriteBuffer, bytes, null, BufferUsageARB.StaticCopy);
+            Core.MemoryCopyBenchmark.Run(ct, duration, () =>
+            {
+                gl.CopyBufferSubData(GLEnum.CopyReadBuffer, GLEnum.CopyWriteBuffer, 0, 0, bytes);
+                gl.Finish();
+                var error = gl.GetError();
+                if (error != GLEnum.NoError) throw new InvalidOperationException($"OpenGL copy failed: {error}.");
+            });
+        }
+        finally
+        {
+            gl.DeleteBuffer(destination);
+            gl.DeleteBuffer(source);
+        }
     }
 
     private static uint CreateProgram(GL gl, string vsSrc, string fsSrc)

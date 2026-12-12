@@ -14,7 +14,7 @@ struct Scene {
     }
 };
 
-int main(int argc, char** argv)
+extern "C" int gput_run(int argc, char** argv)
 {
     return worker_main(argc, argv, [](const char* selector, int duration) {
         const auto device = level_zero_gpu(selector);

@@ -322,10 +322,10 @@ public sealed unsafe class VulkanStressBenchmark : IDisposable
         int initialDuration = 0,
         int selectedGpuIndex = 0,
         MockGpuTarget mockTarget = MockGpuTarget.None,
-        bool enableDebug = false)
+        bool enableDebug = false, string? workload = null)
     {
         using var benchmark = new VulkanStressBenchmark(initialDuration, selectedGpuIndex, mockTarget, enableDebug);
-        benchmark.Execute(hostCt);
+        benchmark.Execute(hostCt, workload);
     }
 
     public VulkanStressBenchmark(
@@ -1564,7 +1564,7 @@ public sealed unsafe class VulkanStressBenchmark : IDisposable
         return (dispatchesPerSecond * raysPerDispatch) / 1e6;
     }
 
-    private void Execute(CancellationToken hostCt)
+    private void Execute(CancellationToken hostCt, string? workload)
     {
         _computeCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt);
 
@@ -1684,6 +1684,27 @@ public sealed unsafe class VulkanStressBenchmark : IDisposable
         };
 
         _computeThread.Start();
+        if (workload != null || _targetDurationSec > 0)
+        {
+            if (workload != null)
+                foreach (var item in _testRegistry.Items) item.IsChecked = item.Id == workload && item.IsSupported;
+            else if (!_testRegistry.HasActiveTests())
+                _testRegistry.ApplyPreset(StressPreset.DefaultFP32);
+
+            StartBenchmark();
+            if (!_isBenchmarking || _activeTestSnapshot.Length == 0)
+                throw new NotSupportedException($"Vulkan workload '{workload ?? "default"}' is unavailable.");
+            while (!hostCt.IsCancellationRequested && (_targetDurationSec == 0 || _benchTimer.Elapsed.TotalSeconds < _targetDurationSec))
+            {
+                if (!_computeThread.IsAlive) throw new InvalidOperationException("Vulkan worker stopped unexpectedly.");
+                Thread.Sleep(10);
+            }
+            StopBenchmark();
+            if (!hostCt.IsCancellationRequested && (_totalCompletedDispatches == 0 || !_computeThread.IsAlive))
+                throw new InvalidOperationException("Vulkan worker failed to submit the workload.");
+            Console.WriteLine($"[Vulkan] {string.Join(", ", _activeTestSnapshot)}: {_totalCompletedDispatches} submissions (dispatches/frames) in {_benchTimer.Elapsed.TotalSeconds:F2}s.");
+            return;
+        }
 
         var winOptions = WindowOptions.Default;
         winOptions.Size = new Vector2D<int>(WinWidth, WinHeight);

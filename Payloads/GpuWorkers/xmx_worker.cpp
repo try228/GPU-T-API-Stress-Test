@@ -6,7 +6,7 @@
 namespace matrix = sycl::ext::oneapi::experimental::matrix;
 namespace device_info = sycl::ext::oneapi::experimental::info::device;
 
-int main(int argc, char** argv)
+extern "C" int gput_run(int argc, char** argv)
 {
     return worker_main(argc, argv, [](const char* selector, int duration) {
         constexpr size_t M = 8, N = 16, K = 16, Subgroup = 16;
