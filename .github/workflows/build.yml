@@ -19,13 +19,21 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake file binutils wget gnupg2 glslang-tools spirv-tools
-      - name: Install ROCm HIP SDK & HIP RT
+      - name: Extract AMD HIP runtime
+        shell: bash
         run: |
-          wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/rocm.gpg
+          curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/rocm.gpg
           echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/latest noble main" | sudo tee /etc/apt/sources.list.d/rocm.list
           sudo apt-get update
-          sudo apt-get install -y rocm-hip-sdk
-          if apt-cache show hiprt >/dev/null 2>&1; then sudo apt-get install -y hiprt; fi
+          mkdir -p .tools/rocm-runtime
+          cd .tools/rocm-runtime
+          apt-get download hip-runtime-amd
+          dpkg-deb -x hip-runtime-amd_*.deb .
+          shopt -s nullglob
+          candidates=( "$PWD"/opt/rocm-*/lib )
+          test "${#candidates[@]}" -eq 1
+          test -f "${candidates[0]}/libamdhip64.so"
+          echo "GPUT_ROCM_LIB=${candidates[0]}" >> "$GITHUB_ENV"
       - name: Install shader tools
         run: |
           SLANG_URL=$(curl -fsSL https://api.github.com/repos/shader-slang/slang/releases/latest |
@@ -40,16 +48,9 @@ jobs:
           pattern: '*-payload'
           merge-multiple: true
           path: ./publish/payloads
-      - name: Build HIP RT worker (if ROCm SDK is present)
-        run: |
-          if [ -d /opt/rocm/lib/cmake/hip ] && [ -f /opt/rocm/include/hiprt/hiprt.h ]; then
-            cmake -S Payloads/GpuWorkers -B build-hiprt -DGPUT_HIPRT=ON -DCMAKE_PREFIX_PATH=/opt/rocm -DCMAKE_INSTALL_PREFIX=./publish
-            cmake --build build-hiprt --target gput-hiprt -j
-            cmake --install build-hiprt --component Unspecified
-          fi
       - name: Bundle HIP runtime and verify release archive
         run: |
-          bash scripts/bundle_rocm_runtime.sh ./publish
+          bash scripts/bundle_rocm_runtime.sh ./publish "$GPUT_ROCM_LIB"
           bash scripts/package_release.sh ./publish
           bash scripts/smoke_release.sh ./artifacts/GPU-T.StressTest-linux-x64.tar.gz
       - uses: actions/upload-artifact@v4
